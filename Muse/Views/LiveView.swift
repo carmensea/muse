@@ -7,6 +7,7 @@ struct LiveView: View {
     let simulator: MIDISimulator
     let recording: RecordingController
     let store: any SessionStore
+    let playback: PlaybackController
 
     @AppStorage("octaveConvention") private var convention: OctaveConvention = .middleC4
     @AppStorage("showLog") private var showLog = false
@@ -53,7 +54,7 @@ struct LiveView: View {
             }
             .animation(.snappy, value: showLog)
             .animation(.snappy, value: showSimulator)
-            .sheet(isPresented: $showSessions) { SessionListView(store: store) }
+            .sheet(isPresented: $showSessions) { SessionListView(store: store, playback: playback) }
             .navigationTitle("Muse")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

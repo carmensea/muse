@@ -3,6 +3,7 @@ import SwiftUI
 /// The journal: every saved session, newest first. Present it as a sheet; it brings its own stack.
 struct SessionListView: View {
     let store: any SessionStore
+    let playback: PlaybackController
 
     @Environment(\.dismiss) private var dismiss
     @State private var sessions: [RecordingSession] = []
@@ -28,7 +29,7 @@ struct SessionListView: View {
                 }
             }
             .navigationTitle("Sessions")
-            .navigationDestination(for: UUID.self) { SessionDetailView(store: store, id: $0) }
+            .navigationDestination(for: UUID.self) { SessionDetailView(store: store, id: $0, playback: playback) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

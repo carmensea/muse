@@ -17,6 +17,10 @@ enum HostClock {
         Double(ticks) * nanosecondsPerTick / 1_000_000_000
     }
 
+    static func ticks(fromSeconds seconds: Double) -> UInt64 {
+        UInt64(max(0, seconds) * 1_000_000_000 / nanosecondsPerTick)
+    }
+
     /// Signed interval from `start` to `end` in seconds.
     static func seconds(from start: HostTime, to end: HostTime) -> Double {
         end >= start

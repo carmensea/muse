@@ -2,7 +2,7 @@
 
 A lightweight iPad songwriting journal. Think Voice Memos for MIDI: plug in a piano, play, and capture the idea right away.
 
-**Status: Milestone 2, recording.** It detects the keyboard, shows what you play on a grand staff, records MIDI (notes and pedal with their original timing) into a local session library, and can optionally record the iPad microphone alongside. Tap the red button to record, the books icon to open saved sessions, and **… › Record Microphone** to turn the mic on. Playback comes next.
+**Status: Milestone 3, playback.** It detects the keyboard, shows what you play on a grand staff, records MIDI (notes and pedal with their original timing) into a local session library, optionally records the iPad microphone alongside, and plays sessions back: microphone audio, MIDI through the connected piano, or MIDI through a built-in piano sound when nothing is connected. Tap the red button to record, the books icon to open saved sessions, the mic icon to turn the microphone on, and Play inside a session.
 
 ## Architecture
 
@@ -37,8 +37,16 @@ MuseTests/    Swift Testing: parser, note names, note state, CoreMIDI round trip
               RecordingController (Record/Stop, saves the session)
   Audio/      AudioRecordingManager (AVAudioEngine tap → M4A, host-time aligned), MicrophoneToggle
   Staff/      StaffLayout (pure pitch → staff position logic), StaffView
-  Views/Sessions/  RecordingControls, SessionListView, SessionDetailView
+  Playback/   PlaybackClock (host-time anchored position), MIDIPlaybackScheduler + MIDICleanup
+              (pure), MIDIOutput (CoreMIDIOutput → piano, SamplerOutput → bundled SoundFont),
+              PlaybackController (play/pause/stop/seek, audio + MIDI from one clock)
+  Resources/  GeneralUser-GS.sf2 (the iPad piano sound) and its license
+  Views/Sessions/  RecordingControls, SessionListView, SessionDetailView, PlaybackBar
 ```
+
+**Playback.** One `PlaybackClock` anchors session time to host time, so position never drifts. MIDI events are sent to CoreMIDI with future host timestamps (CoreMIDI does the precise timing) or to the sampler when due. Audio starts from `AudioTrack.startOffset` with `AVAudioPlayer`, scheduled with `play(atTime:)` when the offset is still ahead. Every pause, stop, seek, mute, interruption and device loss first sends Note Offs for everything sounding and pedal-up on every channel used. Playback only happens inside the session screen, which is modal, so it can't be recorded back. If the connected piano echoes incoming MIDI, switch its MIDI Thru off.
+
+The built-in piano is **GeneralUser GS** by S. Christian Collins, bundled under its own license (see `Muse/Resources/GeneralUser-GS-LICENSE.txt`).
 
 **Timing.** One clock, Mach host time. Every MIDI event and the first captured audio buffer are stamped with it, and a `SessionTimeline` fixed at Record converts both to seconds from the same instant. Stored data uses those seconds, never raw ticks. The audio offset subtracts the input latency reported by `AVAudioSession`; this has not yet been calibrated against hardware (see `AudioTimingMath`).
 

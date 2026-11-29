@@ -71,3 +71,21 @@ enum UMPParser {
         return (channel, message)
     }
 }
+
+/// Inverse of `UMPParser.decodeMIDI1ChannelVoice`: one MIDI 1.0 channel-voice UMP word.
+enum UMPEncoder {
+    static func word(channel: UInt8, message: MIDIEvent.Message, group: UInt8 = 0) -> UInt32 {
+        let status: UInt8, data1: UInt8, data2: UInt8
+        switch message {
+        case let .noteOff(note, velocity): (status, data1, data2) = (0x80, note, velocity)
+        case let .noteOn(note, velocity): (status, data1, data2) = (0x90, note, velocity)
+        case let .polyPressure(note, pressure): (status, data1, data2) = (0xA0, note, pressure)
+        case let .controlChange(controller, value): (status, data1, data2) = (0xB0, controller, value)
+        case let .programChange(program): (status, data1, data2) = (0xC0, program, 0)
+        case let .channelPressure(pressure): (status, data1, data2) = (0xD0, pressure, 0)
+        case let .pitchBend(value): (status, data1, data2) = (0xE0, UInt8(value & 0x7F), UInt8((value >> 7) & 0x7F))
+        }
+        return UInt32(0x2) << 28 | UInt32(group & 0xF) << 24
+            | UInt32(status | (channel & 0x0F)) << 16 | UInt32(data1 & 0x7F) << 8 | UInt32(data2 & 0x7F)
+    }
+}

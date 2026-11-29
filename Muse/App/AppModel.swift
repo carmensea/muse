@@ -10,6 +10,7 @@ final class AppModel {
     let store: any SessionStore
     let recording: RecordingController
     let audio = AudioRecordingManager()
+    let playback: PlaybackController
 
     /// Everything that wants the live MIDI stream. `MIDIManager.inputs` is single-consumer,
     /// so this is the one place that reads it.
@@ -29,6 +30,9 @@ final class AppModel {
         let audio = self.audio
         recording = RecordingController(store: store) {
             UserDefaults.standard.bool(forKey: AudioRecordingManager.isEnabledKey) ? audio : nil
+        }
+        playback = PlaybackController(midi: midi) {
+            Bundle.main.url(forResource: "GeneralUser-GS", withExtension: "sf2").flatMap { SamplerOutput(soundBank: $0) }
         }
         handlers = [live, recording]
         debugLog("AppModel init done")

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Reopens one saved session: its summary and the raw event list. No playback yet.
+/// Reopens one saved session: playback, its summary and the raw event list.
 struct SessionDetailView: View {
     let store: any SessionStore
     let id: UUID
+    let playback: PlaybackController
 
     @AppStorage("octaveConvention") private var convention: OctaveConvention = .middleC4
     @State private var session: RecordingSession?
@@ -13,6 +14,9 @@ struct SessionDetailView: View {
         Group {
             if let session {
                 List {
+                    Section {
+                        PlaybackBar(playback: playback)
+                    }
                     Section {
                         LabeledContent("Date", value: session.startedAt,
                                        format: .dateTime.year().month().day().hour().minute())
@@ -36,8 +40,15 @@ struct SessionDetailView: View {
         .navigationTitle(session?.title ?? "Session")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            do { session = try store.load(id: id) } catch { errorMessage = error.localizedDescription }
+            do {
+                let loaded = try store.load(id: id)
+                session = loaded
+                playback.load(loaded, directory: try store.directory(for: id))
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
+        .onDisappear { playback.stop() }
     }
 }
 

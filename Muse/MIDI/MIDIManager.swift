@@ -7,6 +7,12 @@ struct MIDISource: Identifiable, Hashable, Sendable {
     let name: String
 }
 
+/// Somewhere we can send MIDI to, e.g. the RD-2000 for playback.
+struct MIDIDestination: Identifiable, Hashable, Sendable {
+    let id: MIDIUniqueID
+    let name: String
+}
+
 /// Owns the CoreMIDI client, discovers sources, and connects to every available one.
 ///
 /// Threading model:
@@ -29,6 +35,8 @@ final class MIDIManager {
     private(set) var status: Status = .starting
     /// Sources currently connected, sorted by name.
     private(set) var sources: [MIDISource] = []
+    /// Destinations currently online, sorted by name.
+    private(set) var destinations: [MIDIDestination] = []
 
     /// Every incoming MIDI event plus disconnect notices, in arrival order. Single consumer.
     let inputs: AsyncStream<MIDIInput>
@@ -36,6 +44,8 @@ final class MIDIManager {
     @ObservationIgnored private let continuation: AsyncStream<MIDIInput>.Continuation
     @ObservationIgnored private var client = MIDIClientRef()
     @ObservationIgnored private var inputPort = MIDIPortRef()
+    @ObservationIgnored private var outputPort = MIDIPortRef()
+    @ObservationIgnored private var destinationEndpoints: [MIDIUniqueID: MIDIEndpointRef] = [:]
     @ObservationIgnored private var connectedEndpoints: [MIDIUniqueID: MIDIEndpointRef] = [:]
     /// Names are remembered after disconnect so log entries can still be labelled.
     @ObservationIgnored private var knownNames: [MIDIUniqueID: String] = [:]
@@ -91,11 +101,34 @@ final class MIDIManager {
         sources = connectedEndpoints.keys
             .map { MIDISource(id: $0, name: knownNames[$0] ?? "MIDI Source") }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+
+        destinationEndpoints = [:]
+        for index in 0..<MIDIGetNumberOfDestinations() {
+            let endpoint = MIDIGetDestination(index)
+            guard endpoint != 0, Self.integerProperty(endpoint, kMIDIPropertyOffline) != 1,
+                  let id = Self.integerProperty(endpoint, kMIDIPropertyUniqueID) else { continue }
+            destinationEndpoints[id] = endpoint
+            knownNames[id] = Self.displayName(of: endpoint)
+        }
+        destinations = destinationEndpoints.keys
+            .map { MIDIDestination(id: $0, name: knownNames[$0] ?? "MIDI Output") }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     func displayName(for sourceID: MIDIUniqueID) -> String {
         if sourceID == MIDISimulator.sourceID { return "Simulator" }
         return knownNames[sourceID] ?? "Unknown source"
+    }
+
+    /// Sends one MIDI 1.0 UMP word to a destination, scheduled at `hostTime` (CoreMIDI holds
+    /// it until then). Silently drops it if the destination is gone.
+    func send(_ word: UInt32, to destinationID: MIDIUniqueID, at hostTime: HostTime) {
+        guard let endpoint = destinationEndpoints[destinationID] else { return }
+        var list = MIDIEventList()
+        let packet = MIDIEventListInit(&list, ._1_0)
+        var word = word
+        _ = MIDIEventListAdd(&list, MemoryLayout<MIDIEventList>.size, packet, hostTime, 1, &word)
+        MIDISendEventList(outputPort, endpoint, &list)
     }
 
     /// Feeds events into the same stream as real hardware. Used by `MIDISimulator`.
@@ -124,6 +157,12 @@ final class MIDIManager {
         )
         guard result == noErr else {
             status = .failed("Couldn't create the MIDI input port (OSStatus \(result)).")
+            return
+        }
+
+        result = MIDIOutputPortCreate(client, "Muse Output" as CFString, &outputPort)
+        guard result == noErr else {
+            status = .failed("Couldn't create the MIDI output port (OSStatus \(result)).")
             return
         }
 
