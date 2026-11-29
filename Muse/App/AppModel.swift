@@ -7,12 +7,24 @@ final class AppModel {
     let live: LivePerformanceModel
     let simulator: MIDISimulator
 
+    /// Everything that wants the live MIDI stream. `MIDIManager.inputs` is single-consumer,
+    /// so this is the one place that reads it.
+    private var handlers: [any MIDIInputHandler]
+    private var consumer: Task<Void, Never>?
+
     init() {
         let midi = MIDIManager()
         let live = LivePerformanceModel()
         self.midi = midi
         self.live = live
         self.simulator = MIDISimulator { midi.inject($0) }
-        live.start(consuming: midi.inputs) { midi.displayName(for: $0) }
+        live.configure { midi.displayName(for: $0) }
+        handlers = [live]
+        consumer = Task { [weak self] in
+            for await input in midi.inputs {
+                guard let self else { return }
+                for handler in self.handlers { handler.handle(input) }
+            }
+        }
     }
 }

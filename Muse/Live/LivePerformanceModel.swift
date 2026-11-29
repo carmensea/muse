@@ -17,11 +17,10 @@ struct MIDILogEntry: Identifiable, Sendable {
 
 /// Main-actor state for the live screen: which notes are sounding, plus a debug event log.
 ///
-/// Consumes the `MIDIInput` stream. In Milestone 2 a recording engine will sit alongside this
-/// and receive the same inputs.
+/// Receives every `MIDIInput` from `AppModel`, which fans the stream out to this and the recorder.
 @MainActor
 @Observable
-final class LivePerformanceModel {
+final class LivePerformanceModel: MIDIInputHandler {
     private(set) var notes = LiveNoteState()
     private(set) var log: [MIDILogEntry] = []
     private(set) var eventCount = 0
@@ -31,18 +30,11 @@ final class LivePerformanceModel {
 
     @ObservationIgnored private let referenceTime = HostClock.now()
     @ObservationIgnored private var nextLogID = 0
-    @ObservationIgnored private var consumer: Task<Void, Never>?
     @ObservationIgnored private var sourceName: @MainActor (MIDIUniqueID) -> String = { _ in "" }
 
-    func start(consuming inputs: AsyncStream<MIDIInput>, sourceName: @escaping @MainActor (MIDIUniqueID) -> String) {
-        consumer?.cancel()
+    /// `AppModel` feeds inputs via `handle(_:)`; this only supplies the name lookup for the log.
+    func configure(sourceName: @escaping @MainActor (MIDIUniqueID) -> String) {
         self.sourceName = sourceName
-        consumer = Task { [weak self] in
-            for await input in inputs {
-                guard let self else { return }
-                self.handle(input)
-            }
-        }
     }
 
     func handle(_ input: MIDIInput) {
