@@ -1,3 +1,4 @@
+import CoreMIDI
 import Foundation
 
 /// Creates the app's long-lived services once and wires them together.
@@ -16,6 +17,7 @@ final class AppModel {
     private var consumer: Task<Void, Never>?
 
     init() {
+        debugLog("AppModel init begin")
         let midi = MIDIManager()
         let live = LivePerformanceModel()
         self.midi = midi
@@ -29,9 +31,14 @@ final class AppModel {
             UserDefaults.standard.bool(forKey: AudioRecordingManager.isEnabledKey) ? audio : nil
         }
         handlers = [live, recording]
+        debugLog("AppModel init done")
+        var seenSources: Set<MIDIUniqueID> = []
         consumer = Task { [weak self] in
             for await input in midi.inputs {
                 guard let self else { return }
+                if case .event(let event) = input, seenSources.insert(event.sourceID).inserted {
+                    debugLog("first event from source \(event.sourceID): \(event.message)")
+                }
                 for handler in self.handlers { handler.handle(input) }
             }
         }

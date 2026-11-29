@@ -45,6 +45,7 @@ final class AudioRecordingManager: AudioRecording {
         partialTrack = nil
         lastError = nil
 
+        debugLog("mic permission before: \(permission.rawValue)")
         if permission == .undetermined {
             _ = await AVAudioApplication.requestRecordPermission()
             permission = AVAudioApplication.shared.recordPermission

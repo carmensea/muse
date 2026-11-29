@@ -45,14 +45,17 @@ final class RecordingController: MIDIInputHandler {
         isRecording = true
 
         audio = audioProvider()
+        debugLog("Record: microphone \(audio == nil ? "off" : "on")")
         guard let audio else { return }
         let id = sessionID
         audioStart = Task {
             do {
                 let fileURL = try self.store.directory(for: id).appending(path: "audio.m4a")
                 try await audio.start(timeline: timeline, fileURL: fileURL)
+                debugLog("microphone started")
                 return true
             } catch {
+                debugLog("microphone failed: \(error)")
                 self.errorMessage = "Recording MIDI only. Microphone unavailable: \(error.localizedDescription)"
                 return false
             }

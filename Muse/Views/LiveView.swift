@@ -62,6 +62,7 @@ struct LiveView: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     SustainIndicator(isDown: live.notes.isSustainPedalDown)
+                    MicrophoneToggle()
                     Button {
                         showSessions = true
                     } label: {
@@ -81,7 +82,6 @@ struct LiveView: View {
                         Picker("Octave Naming", selection: $convention) {
                             ForEach(OctaveConvention.allCases) { Text($0.label).tag($0) }
                         }
-                        MicrophoneToggle()
                     } label: {
                         Label("Settings", systemImage: "ellipsis.circle")
                     }

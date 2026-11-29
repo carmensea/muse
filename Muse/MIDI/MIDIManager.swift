@@ -41,6 +41,7 @@ final class MIDIManager {
     @ObservationIgnored private var knownNames: [MIDIUniqueID: String] = [:]
 
     init() {
+        debugLog("MIDIManager init")
         let (stream, continuation) = AsyncStream.makeStream(of: MIDIInput.self, bufferingPolicy: .unbounded)
         self.inputs = stream
         self.continuation = continuation
@@ -60,7 +61,10 @@ final class MIDIManager {
             guard endpoint != 0 else { continue }
             // A device that is present but offline (e.g. some USB devices while waking) can't
             // deliver events; treat it as disconnected until it comes back.
-            guard Self.integerProperty(endpoint, kMIDIPropertyOffline) != 1 else { continue }
+            guard Self.integerProperty(endpoint, kMIDIPropertyOffline) != 1 else {
+                debugLog("refreshSources: skipping offline source \(Self.displayName(of: endpoint))")
+                continue
+            }
             guard let id = Self.integerProperty(endpoint, kMIDIPropertyUniqueID) else { continue }
             available[id] = endpoint
             knownNames[id] = Self.displayName(of: endpoint)
@@ -83,6 +87,7 @@ final class MIDIManager {
             }
         }
 
+        debugLog("refreshSources: \(MIDIGetNumberOfSources()) CoreMIDI sources, \(available.count) online, connected \(connectedEndpoints.count): \(connectedEndpoints.keys.map { knownNames[$0] ?? "?" })")
         sources = connectedEndpoints.keys
             .map { MIDISource(id: $0, name: knownNames[$0] ?? "MIDI Source") }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -123,10 +128,12 @@ final class MIDIManager {
         }
 
         status = .ready
+        debugLog("CoreMIDI client and port created")
         refreshSources()
     }
 
     private func handleNotification(_ messageID: MIDINotificationMessageID) {
+        debugLog("CoreMIDI notification \(messageID.rawValue)")
         switch messageID {
         case .msgSetupChanged, .msgObjectAdded, .msgObjectRemoved, .msgPropertyChanged:
             refreshSources()
