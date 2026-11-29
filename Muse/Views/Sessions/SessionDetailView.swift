@@ -15,6 +15,11 @@ struct SessionDetailView: View {
             if let session {
                 List {
                     Section {
+                        StaffView(held: playback.notes.heldPitches,
+                                  sustained: playback.notes.sustainedOnlyPitches,
+                                  convention: convention)
+                            .frame(maxWidth: .infinity, minHeight: 240)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 0, trailing: 8))
                         PlaybackBar(playback: playback)
                     }
                     Section {

@@ -61,8 +61,10 @@ struct PlaybackControllerTests {
         ], duration: 6)
         controller.play()
         await wait(0.2)
+        #expect(controller.notes.heldPitches == [60, 48], "staff shows what is sounding")
         controller.pause()
         #expect(controller.transport == .paused)
+        #expect(controller.notes.soundingPitches.isEmpty, "staff clears on pause")
         let tail = Array(output.sent.suffix(4)).map { ($0.channel, $0.message) }
         #expect(tail.map(\.1) == [
             .noteOff(note: 60, velocity: 0), .noteOff(note: 48, velocity: 0),

@@ -21,6 +21,8 @@ final class PlaybackController {
     private(set) var hasAudioFile = false
     /// Something the user should know: missing audio file, device vanished, no piano sound.
     private(set) var statusMessage: String?
+    /// What is sounding right now, for the staff. Mirrors what was sent to the output.
+    private(set) var notes = LiveNoteState()
 
     var isAudioEnabled = true { didSet { audioEnabledChanged() } }
     var isMIDIEnabled = true { didSet { if !isMIDIEnabled { silence() } } }
@@ -37,7 +39,6 @@ final class PlaybackController {
     @ObservationIgnored private var outputChosenByUser = false
     @ObservationIgnored private var clock = PlaybackClock()
     @ObservationIgnored private var scheduler = MIDIPlaybackScheduler(events: [])
-    @ObservationIgnored private var noteState = LiveNoteState()
     @ObservationIgnored private var channels: Set<UInt8> = []
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var audioStartOffset: TimeInterval = 0
@@ -154,7 +155,7 @@ final class PlaybackController {
 
         if case .device(let id) = output, !availableDevices.contains(where: { $0.id == id }) {
             // Can't silence a device that's gone; just forget its notes and carry on in software.
-            noteState.reset()
+            notes.reset()
             outputChosenByUser = false
             output = .iPadPiano
             statusMessage = "MIDI device disconnected. Using the iPad piano."
@@ -162,7 +163,7 @@ final class PlaybackController {
 
         if let out = currentOutput(), isMIDIEnabled {
             for event in scheduler.due(upTo: pos + out.lookahead) {
-                noteState.apply(MIDIEvent(hostTime: 0, sourceID: event.sourceID, channel: event.channel, message: event.message))
+                notes.apply(MIDIEvent(hostTime: 0, sourceID: event.sourceID, channel: event.channel, message: event.message))
                 out.send(event.message, channel: event.channel, at: clock.hostTime(for: event.time, now: now))
             }
         } else {
@@ -190,8 +191,8 @@ final class PlaybackController {
 
     /// Note Offs and pedal-up for everything we started, sent right now.
     private func silence() {
-        let items = MIDICleanup.messages(for: noteState, channels: channels)
-        noteState.reset()
+        let items = MIDICleanup.messages(for: notes, channels: channels)
+        notes.reset()
         guard !items.isEmpty, let out = currentOutput() else { return }
         let now = HostClock.now()
         for item in items { out.send(item.message, channel: item.channel, at: now) }
