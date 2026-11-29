@@ -7,7 +7,8 @@ struct MuseApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LiveView(midi: app.midi, live: app.live, simulator: app.simulator)
+            LiveView(midi: app.midi, live: app.live, simulator: app.simulator,
+                     recording: app.recording, store: app.store)
                 .preferredColorScheme(.dark)
         }
         .onChange(of: scenePhase) { _, phase in
@@ -20,6 +21,8 @@ struct MuseApp: App {
             case .background:
                 // Note Offs can be missed while suspended; don't show stuck notes on return.
                 app.live.resetNotes()
+                // Save the take rather than lose it if iOS suspends us mid-recording.
+                Task { await app.recording.stop() }
                 UIApplication.shared.isIdleTimerDisabled = false
             default:
                 break

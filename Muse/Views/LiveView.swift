@@ -5,10 +5,13 @@ struct LiveView: View {
     let midi: MIDIManager
     let live: LivePerformanceModel
     let simulator: MIDISimulator
+    let recording: RecordingController
+    let store: any SessionStore
 
     @AppStorage("octaveConvention") private var convention: OctaveConvention = .middleC4
     @AppStorage("showLog") private var showLog = false
     @AppStorage("showSimulator") private var showSimulator = false
+    @State private var showSessions = false
 
     var body: some View {
         NavigationStack {
@@ -21,6 +24,7 @@ struct LiveView: View {
                         hasSource: !midi.sources.isEmpty || showSimulator
                     )
                     Spacer(minLength: 0)
+                    RecordingControls(controller: recording)
                     if showSimulator {
                         SimulatorPanel(simulator: simulator)
                     }
@@ -44,6 +48,7 @@ struct LiveView: View {
             }
             .animation(.snappy, value: showLog)
             .animation(.snappy, value: showSimulator)
+            .sheet(isPresented: $showSessions) { SessionListView(store: store) }
             .navigationTitle("Muse")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -52,6 +57,11 @@ struct LiveView: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     SustainIndicator(isDown: live.notes.isSustainPedalDown)
+                    Button {
+                        showSessions = true
+                    } label: {
+                        Label("Sessions", systemImage: "books.vertical")
+                    }
                     Button {
                         showSimulator.toggle()
                     } label: {
@@ -66,6 +76,7 @@ struct LiveView: View {
                         Picker("Octave Naming", selection: $convention) {
                             ForEach(OctaveConvention.allCases) { Text($0.label).tag($0) }
                         }
+                        MicrophoneToggle()
                     } label: {
                         Label("Settings", systemImage: "ellipsis.circle")
                     }

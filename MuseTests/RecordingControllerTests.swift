@@ -58,7 +58,7 @@ final class RecordingControllerTests {
     }
 
     @Test func audioStartFailureStillSavesMIDI() async throws {
-        let controller = RecordingController(store: store, audio: ThrowingAudio())
+        let controller = RecordingController(store: store, audio: { ThrowingAudio() })
         controller.start()
         play(controller)
         await controller.stop()
@@ -72,7 +72,7 @@ final class RecordingControllerTests {
 
     @Test func workingAudioAttachesTrackInSessionFolder() async throws {
         let audio = FakeAudio()
-        let controller = RecordingController(store: store, audio: audio)
+        let controller = RecordingController(store: store, audio: { audio })
         controller.start()
         play(controller)
         await controller.stop()

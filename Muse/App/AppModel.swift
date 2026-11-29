@@ -6,6 +6,9 @@ final class AppModel {
     let midi: MIDIManager
     let live: LivePerformanceModel
     let simulator: MIDISimulator
+    let store: any SessionStore
+    let recording: RecordingController
+    let audio = AudioRecordingManager()
 
     /// Everything that wants the live MIDI stream. `MIDIManager.inputs` is single-consumer,
     /// so this is the one place that reads it.
@@ -19,7 +22,13 @@ final class AppModel {
         self.live = live
         self.simulator = MIDISimulator { midi.inject($0) }
         live.configure { midi.displayName(for: $0) }
-        handlers = [live]
+        let store = FileSessionStore()
+        self.store = store
+        let audio = self.audio
+        recording = RecordingController(store: store) {
+            UserDefaults.standard.bool(forKey: AudioRecordingManager.isEnabledKey) ? audio : nil
+        }
+        handlers = [live, recording]
         consumer = Task { [weak self] in
             for await input in midi.inputs {
                 guard let self else { return }

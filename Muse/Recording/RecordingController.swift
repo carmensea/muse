@@ -17,15 +17,17 @@ final class RecordingController: MIDIInputHandler {
 
     @ObservationIgnored private let recorder = MIDIRecorder()
     @ObservationIgnored private let store: any SessionStore
-    @ObservationIgnored private let audio: (any AudioRecording)?
+    /// Asked at every Record, so a settings toggle takes effect on the next take.
+    @ObservationIgnored private let audioProvider: @MainActor () -> (any AudioRecording)?
+    @ObservationIgnored private var audio: (any AudioRecording)?
     @ObservationIgnored private var timeline: SessionTimeline?
     @ObservationIgnored private var sessionID = UUID()
     /// Resolves to true once the microphone is actually recording.
     @ObservationIgnored private var audioStart: Task<Bool, Never>?
 
-    init(store: any SessionStore, audio: (any AudioRecording)? = nil) {
+    init(store: any SessionStore, audio: @escaping @MainActor () -> (any AudioRecording)? = { nil }) {
         self.store = store
-        self.audio = audio
+        self.audioProvider = audio
     }
 
     func handle(_ input: MIDIInput) {
@@ -42,6 +44,7 @@ final class RecordingController: MIDIInputHandler {
         startedAt = timeline.startedAt
         isRecording = true
 
+        audio = audioProvider()
         guard let audio else { return }
         let id = sessionID
         audioStart = Task {
