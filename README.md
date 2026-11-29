@@ -2,7 +2,7 @@
 
 A lightweight iPad songwriting journal. Think Voice Memos for MIDI: plug in a piano, play, and capture the idea right away.
 
-**Status: Milestone 1, the live MIDI prototype.** It detects the keyboard, shows held notes in real time, and has a debug log and a MIDI simulator. Recording starts in Milestone 2.
+**Status: Milestone 2, recording.** It detects the keyboard, shows what you play on a grand staff, records MIDI (notes and pedal with their original timing) into a local session library, and can optionally record the iPad microphone alongside. Tap the red button to record, the books icon to open saved sessions, and **… › Record Microphone** to turn the mic on. Playback comes next.
 
 ## Architecture
 
@@ -30,7 +30,17 @@ Muse/
 MuseTests/    Swift Testing: parser, note names, note state, CoreMIDI round trip
 ```
 
-Planned for later milestones: `MIDIRecordingEngine`, `AudioRecordingManager`, `RecordingCoordinator`, `SessionStore` (SwiftData metadata plus files under Application Support), and the library and session-detail views.
+```
+  Recording/  RecordingContracts (SessionTimeline, RecordedMIDIEvent, AudioTrack,
+              RecordingSession, SessionStore, AudioRecording), MIDIRecorder,
+              FileSessionStore (Application Support/Muse/Sessions/<id>/session.json + audio.m4a),
+              RecordingController (Record/Stop, saves the session)
+  Audio/      AudioRecordingManager (AVAudioEngine tap → M4A, host-time aligned), MicrophoneToggle
+  Staff/      StaffLayout (pure pitch → staff position logic), StaffView
+  Views/Sessions/  RecordingControls, SessionListView, SessionDetailView
+```
+
+**Timing.** One clock, Mach host time. Every MIDI event and the first captured audio buffer are stamped with it, and a `SessionTimeline` fixed at Record converts both to seconds from the same instant. Stored data uses those seconds, never raw ticks. The audio offset subtracts the input latency reported by `AVAudioSession`; this has not yet been calibrated against hardware (see `AudioTimingMath`).
 
 The Xcode project uses **folder-synced groups**. Any file added under `Muse/` or `MuseTests/` is picked up automatically, with no need to edit the project file.
 

@@ -18,11 +18,16 @@ struct LiveView: View {
             HStack(spacing: 0) {
                 VStack(spacing: 20) {
                     Spacer(minLength: 0)
-                    SoundingNotesView(
-                        notes: live.notes,
-                        convention: convention,
-                        hasSource: !midi.sources.isEmpty || showSimulator
-                    )
+                    if live.notes.soundingPitches.isEmpty {
+                        SoundingNotesView(
+                            notes: live.notes,
+                            convention: convention,
+                            hasSource: !midi.sources.isEmpty || showSimulator
+                        )
+                    } else {
+                        StaffView(held: live.notes.heldPitches, sustained: live.notes.sustainedOnlyPitches, convention: convention)
+                            .frame(maxWidth: .infinity, minHeight: 260)
+                    }
                     Spacer(minLength: 0)
                     RecordingControls(controller: recording)
                     if showSimulator {
