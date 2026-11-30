@@ -54,7 +54,7 @@ struct LiveView: View {
             }
             .animation(.snappy, value: showLog)
             .animation(.snappy, value: showSimulator)
-            .sheet(isPresented: $showSessions) { SessionListView(store: store, playback: playback) }
+            .fullScreenCover(isPresented: $showSessions) { SessionListView(store: store, playback: playback) }
             .navigationTitle("Muse")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

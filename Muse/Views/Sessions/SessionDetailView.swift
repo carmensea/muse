@@ -14,25 +14,17 @@ struct SessionDetailView: View {
     var body: some View {
         Group {
             if let session {
-                List {
-                    Section {
-                        ScrollingStaffView(notes: timedNotes, position: playback.position, convention: convention)
-                            .frame(maxWidth: .infinity, minHeight: 300)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 0, trailing: 8))
-                        PlaybackBar(playback: playback)
-                    }
-                    Section {
-                        LabeledContent("Date", value: session.startedAt,
-                                       format: .dateTime.year().month().day().hour().minute())
-                        LabeledContent("Duration", value: session.duration.clockString)
-                        LabeledContent("Notes", value: "\(session.noteCount)")
-                        LabeledContent("Audio", value: session.audio.map { "\($0.duration.clockString) at \(Int($0.sampleRate)) Hz" } ?? "None")
-                    }
-                    Section("Events (\(session.midiEvents.count))") {
-                        ForEach(session.midiEvents.indices, id: \.self) { index in
-                            EventRow(event: session.midiEvents[index], convention: convention)
-                        }
-                    }
+                VStack(spacing: 0) {
+                    ScrollingStaffView(notes: timedNotes, position: playback.position, convention: convention)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 8)
+                        .layoutPriority(1)
+                    PlaybackBar(playback: playback)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 8)
+                    Divider()
+                    details(session)
+                        .frame(maxHeight: 260)
                 }
             } else if let errorMessage {
                 ContentUnavailableView("Couldn't Open Session", systemImage: "exclamationmark.triangle",
@@ -54,6 +46,24 @@ struct SessionDetailView: View {
             }
         }
         .onDisappear { playback.stop() }
+    }
+
+    /// Metadata and the raw event list, in a scrolling list under the staff.
+    private func details(_ session: RecordingSession) -> some View {
+        List {
+            Section {
+                LabeledContent("Date", value: session.startedAt,
+                               format: .dateTime.year().month().day().hour().minute())
+                LabeledContent("Duration", value: session.duration.clockString)
+                LabeledContent("Notes", value: "\(session.noteCount)")
+                LabeledContent("Audio", value: session.audio.map { "\($0.duration.clockString) at \(Int($0.sampleRate)) Hz" } ?? "None")
+            }
+            Section("Events (\(session.midiEvents.count))") {
+                ForEach(session.midiEvents.indices, id: \.self) { index in
+                    EventRow(event: session.midiEvents[index], convention: convention)
+                }
+            }
+        }
     }
 }
 
