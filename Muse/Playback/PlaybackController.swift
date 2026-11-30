@@ -167,7 +167,10 @@ final class PlaybackController {
                 out.send(event.message, channel: event.channel, at: clock.hostTime(for: event.time, now: now))
             }
         } else {
-            _ = scheduler.due(upTo: pos) // muted: keep our place so unmuting resumes correctly
+            // Muted: keep our place so unmuting resumes correctly, and keep the keyboard lit.
+            for event in scheduler.due(upTo: pos) {
+                notes.apply(MIDIEvent(hostTime: 0, sourceID: event.sourceID, channel: event.channel, message: event.message))
+            }
         }
 
         if pos >= duration {

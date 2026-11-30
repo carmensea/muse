@@ -19,12 +19,18 @@ struct SessionDetailView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.horizontal, 8)
                         .layoutPriority(1)
+                    PianoKeyboardView(held: playback.notes.heldPitches,
+                                      sustained: playback.notes.sustainedOnlyPitches,
+                                      convention: convention)
+                        .frame(height: 110)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 12)
                     PlaybackBar(playback: playback)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 8)
                     Divider()
                     details(session)
-                        .frame(maxHeight: 260)
+                        .frame(maxHeight: 200)
                 }
             } else if let errorMessage {
                 ContentUnavailableView("Couldn't Open Session", systemImage: "exclamationmark.triangle",

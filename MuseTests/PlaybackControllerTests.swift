@@ -109,6 +109,7 @@ struct PlaybackControllerTests {
         controller.isMIDIEnabled = false
         #expect(output.sent.map(\.message).contains(.noteOff(note: 60, velocity: 0)))
         await wait(0.15)
+        #expect(controller.notes.heldPitches.contains(62), "keyboard keeps lighting up while muted")
         controller.isMIDIEnabled = true
         await wait(0.2)
         let notesOn = output.sent.compactMap { if case .noteOn(let n, _) = $0.message { n } else { nil } }
