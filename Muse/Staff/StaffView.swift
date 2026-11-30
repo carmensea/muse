@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A grand staff showing the notes currently sounding, with their names in a row underneath.
+/// A grand staff showing the notes currently sounding, with their names and the chord name underneath.
 /// Held notes are drawn in the primary colour, pedal-sustained notes dimmed.
 ///
 /// Scales with its frame: the staff spacing is chosen so that A0 and C8 with all their ledger
@@ -20,6 +20,9 @@ struct StaffView: View {
                 .font(.system(size: 22, weight: .light, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                .frame(height: 28)
+            Text(ChordNamer.name(for: notes.map(\.pitch)) ?? " ")
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .frame(height: 28)
         }
         .accessibilityElement()

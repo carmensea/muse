@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A grand staff that scrolls left as `position` advances. Every note of the session stays on
 /// it: past notes dimmed, sounding notes bright, upcoming notes to the right of the playhead.
-/// Each note has a bar for how long the key was held and its name in a stack under the staff.
+/// Each note has a bar for how long the key was held, its name in a stack under the staff, and the chord name below that.
 struct ScrollingStaffView: View {
     var notes: [TimedNote]
     var position: TimeInterval
@@ -26,15 +26,16 @@ struct ScrollingStaffView: View {
 
     private func draw(_ chords: [[TimedNote]], in context: inout GraphicsContext, size: CGSize) {
         // Vertical budget in staff spaces: 10 above treble, 11 for staves and gap, 7.5 below
-        // bass, then 6 rows of note names.
+        // bass, then 6 rows of note names and one for the chord name.
         let nameRows: CGFloat = 6
-        let s = size.height / (28.5 + nameRows * 1.7)
+        let s = size.height / (28.5 + (nameRows + 1) * 1.7)
         let lineWidth = max(1, s / 12)
         let bottomLine: [StaffNote.Staff: CGFloat] = [.treble: 14 * s, .bass: 21 * s]
         let headWidth = 1.25 * s
         let clefWidth = 7 * s
         let playheadX = clefWidth + (size.width - clefWidth) * 0.3
         let nameFont = Font.system(size: 1.5 * s, weight: .regular, design: .rounded)
+        let chordFont = Font.system(size: 1.5 * s, weight: .semibold, design: .rounded)
 
         var staffLines = Path()
         for y in bottomLine.values {
@@ -103,6 +104,13 @@ struct ScrollingStaffView: View {
                 let text = Text(MIDINote.name(note.pitch, convention: convention)).font(nameFont)
                     .foregroundStyle(sounding ? Color.primary : Color.secondary)
                 notesLayer.draw(text, at: CGPoint(x: x, y: 28.5 * s + (CGFloat(row) + 0.5) * 1.7 * s))
+            }
+            // Chord name from everything sounding at this onset, so rolled chords and notes
+            // added over a held bass still get named.
+            let sounding = notes.lazy.filter { $0.onset <= onset && ($0.release ?? .infinity) > onset }.map(\.pitch)
+            if let chord = ChordNamer.name(for: sounding) {
+                notesLayer.draw(Text(chord).font(chordFont).foregroundStyle(Color.primary),
+                                at: CGPoint(x: x, y: 28.5 * s + (nameRows + 0.5) * 1.7 * s))
             }
         }
 
