@@ -12,6 +12,10 @@ final class RecordingController: MIDIInputHandler {
     private(set) var isRecording = false
     /// Wall-clock start of the current take, for an elapsed-time display.
     private(set) var startedAt: Date?
+    /// Events of the current take so far, for the live scrolling staff. Empty when idle.
+    private(set) var takeEvents: [RecordedMIDIEvent] = []
+    /// Seconds into the current take, updated ~60 times a second while recording. 0 when idle.
+    private(set) var position: TimeInterval = 0
     private(set) var lastSaved: RecordingSession?
     private(set) var errorMessage: String?
 
@@ -24,6 +28,7 @@ final class RecordingController: MIDIInputHandler {
     @ObservationIgnored private var sessionID = UUID()
     /// Resolves to true once the microphone is actually recording.
     @ObservationIgnored private var audioStart: Task<Bool, Never>?
+    @ObservationIgnored private var ticker: Task<Void, Never>?
 
     init(store: any SessionStore, audio: @escaping @MainActor () -> (any AudioRecording)? = { nil }) {
         self.store = store
@@ -32,6 +37,7 @@ final class RecordingController: MIDIInputHandler {
 
     func handle(_ input: MIDIInput) {
         recorder.handle(input)
+        if isRecording { takeEvents = recorder.events }
     }
 
     func start() {
@@ -43,6 +49,12 @@ final class RecordingController: MIDIInputHandler {
         recorder.start(timeline: timeline)
         startedAt = timeline.startedAt
         isRecording = true
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.position = timeline.offset(of: HostClock.now())
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
 
         audio = audioProvider()
         debugLog("Record: microphone \(audio == nil ? "off" : "on")")
@@ -66,8 +78,12 @@ final class RecordingController: MIDIInputHandler {
         guard isRecording, let timeline else { return }
         let stopHostTime = HostClock.now()
         let events = recorder.stop(at: stopHostTime)
+        ticker?.cancel()
+        ticker = nil
         isRecording = false
         startedAt = nil
+        takeEvents = []
+        position = 0
 
         var track: AudioTrack?
         if let audio, await audioStart?.value == true {

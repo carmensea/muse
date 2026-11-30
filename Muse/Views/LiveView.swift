@@ -19,16 +19,22 @@ struct LiveView: View {
             HStack(spacing: 0) {
                 VStack(spacing: 20) {
                     Spacer(minLength: 0)
-                    if live.notes.soundingPitches.isEmpty {
-                        SoundingNotesView(
-                            notes: live.notes,
-                            convention: convention,
-                            hasSource: !midi.sources.isEmpty || showSimulator
-                        )
-                    } else {
-                        StaffView(held: live.notes.heldPitches, sustained: live.notes.sustainedOnlyPitches, convention: convention)
-                            .frame(maxWidth: .infinity, minHeight: 260)
+                    Group {
+                        if recording.isRecording {
+                            ScrollingStaffView(notes: StaffTimeline.notes(from: recording.takeEvents),
+                                               position: recording.position, convention: convention)
+                        } else {
+                            StaffView(held: live.notes.heldPitches, sustained: live.notes.sustainedOnlyPitches, convention: convention)
+                                .overlay(alignment: .bottom) {
+                                    if live.notes.soundingPitches.isEmpty {
+                                        Text(midi.sources.isEmpty && !showSimulator ? "Connect your keyboard with USB" : "Play something")
+                                            .font(.system(size: 22, weight: .light, design: .rounded))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                        }
                     }
+                    .frame(maxWidth: .infinity, minHeight: 260)
                     Spacer(minLength: 0)
                     RecordingControls(controller: recording)
                     if showSimulator {
@@ -89,46 +95,6 @@ struct LiveView: View {
                 }
             }
         }
-    }
-}
-
-/// The big note names in the middle of the screen.
-private struct SoundingNotesView: View {
-    let notes: LiveNoteState
-    let convention: OctaveConvention
-    let hasSource: Bool
-
-    var body: some View {
-        let pitches = notes.soundingPitches
-        Group {
-            if pitches.isEmpty {
-                Text(hasSource ? "Play something" : "Connect your keyboard with USB")
-                    .font(.system(size: 34, weight: .light, design: .rounded))
-                    .foregroundStyle(.tertiary)
-            } else {
-                Text(attributedNames(pitches))
-                    .font(.system(size: 72, weight: .light, design: .rounded))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.3)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 180)
-        .accessibilityLabel(pitches.isEmpty ? "No notes playing" : "Playing \(pitches.map { MIDINote.name($0, convention: convention) }.joined(separator: ", "))")
-    }
-
-    /// Held notes in full strength, pedal-sustained notes dimmed.
-    private func attributedNames(_ pitches: [UInt8]) -> AttributedString {
-        let held = notes.heldPitches
-        var result = AttributedString()
-        for (index, pitch) in pitches.enumerated() {
-            if index > 0 { result += AttributedString("  ") }
-            var name = AttributedString(MIDINote.name(pitch, convention: convention))
-            name.foregroundColor = held.contains(pitch) ? .primary : .secondary
-            result += name
-        }
-        return result
     }
 }
 
