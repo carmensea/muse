@@ -8,7 +8,8 @@ struct MuseApp: App {
     var body: some Scene {
         WindowGroup {
             LiveView(midi: app.midi, live: app.live, simulator: app.simulator,
-                     recording: app.recording, store: app.store, playback: app.playback)
+                     recording: app.recording, store: app.store, playback: app.playback,
+                     pitchInput: app.pitchInput)
                 .preferredColorScheme(.dark)
         }
         .onChange(of: scenePhase) { _, phase in

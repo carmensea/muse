@@ -7,6 +7,7 @@ final class AppModel {
     let midi: MIDIManager
     let live: LivePerformanceModel
     let simulator: MIDISimulator
+    let pitchInput: MicrophonePitchInput
     let store: any SessionStore
     let recording: RecordingController
     let audio = AudioRecordingManager()
@@ -24,6 +25,7 @@ final class AppModel {
         self.midi = midi
         self.live = live
         self.simulator = MIDISimulator { midi.inject($0) }
+        self.pitchInput = MicrophonePitchInput { midi.inject($0) }
         live.configure { midi.displayName(for: $0) }
         let store = FileSessionStore()
         self.store = store

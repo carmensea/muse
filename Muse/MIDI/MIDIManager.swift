@@ -117,6 +117,7 @@ final class MIDIManager {
 
     func displayName(for sourceID: MIDIUniqueID) -> String {
         if sourceID == MIDISimulator.sourceID { return "Simulator" }
+        if sourceID == MicrophonePitchInput.sourceID { return "Microphone" }
         return knownNames[sourceID] ?? "Unknown source"
     }
 
@@ -132,7 +133,7 @@ final class MIDIManager {
     }
 
     /// Feeds events into the same stream as real hardware. Used by `MIDISimulator`.
-    func inject(_ input: MIDIInput) {
+    nonisolated func inject(_ input: MIDIInput) {
         continuation.yield(input)
     }
 

@@ -8,12 +8,14 @@ struct LiveView: View {
     let recording: RecordingController
     let store: any SessionStore
     let playback: PlaybackController
+    let pitchInput: MicrophonePitchInput
 
     @AppStorage("octaveConvention") private var convention: OctaveConvention = .middleC4
     @AppStorage("showLog") private var showLog = false
     @AppStorage("showSimulator") private var showSimulator = false
     @AppStorage("inputMode") private var inputMode: InputMode = .midi
     @State private var showSessions = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -65,6 +67,9 @@ struct LiveView: View {
             .animation(.snappy, value: showLog)
             .animation(.snappy, value: showSimulator)
             .animation(.snappy, value: inputMode)
+            .task(id: shouldListen) {
+                if shouldListen { await pitchInput.start() } else { pitchInput.stop() }
+            }
             .fullScreenCover(isPresented: $showSessions) { SessionListView(store: store, playback: playback) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -113,8 +118,13 @@ struct LiveView: View {
         switch inputMode {
         case .midi: midi.sources.isEmpty ? "Connect your keyboard with USB" : "Play something"
         case .touch: "Play the keyboard below"
-        case .microphone: "Note detection from the microphone isn't built yet.\nTurn the mic on (toolbar) to record audio."
+        case .microphone: pitchInput.errorMessage ?? "Sing or play one note at a time"
         }
+    }
+
+    /// Pitch detection runs only while this screen is in front in Microphone mode.
+    private var shouldListen: Bool {
+        inputMode == .microphone && !showSessions && scenePhase == .active
     }
 }
 
