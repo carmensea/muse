@@ -8,6 +8,7 @@ struct SessionDetailView: View {
 
     @AppStorage("octaveConvention") private var convention: OctaveConvention = .middleC4
     @State private var session: RecordingSession?
+    @State private var timedNotes: [TimedNote] = []
     @State private var errorMessage: String?
 
     var body: some View {
@@ -15,10 +16,8 @@ struct SessionDetailView: View {
             if let session {
                 List {
                     Section {
-                        StaffView(held: playback.notes.heldPitches,
-                                  sustained: playback.notes.sustainedOnlyPitches,
-                                  convention: convention)
-                            .frame(maxWidth: .infinity, minHeight: 240)
+                        ScrollingStaffView(notes: timedNotes, position: playback.position, convention: convention)
+                            .frame(maxWidth: .infinity, minHeight: 300)
                             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 0, trailing: 8))
                         PlaybackBar(playback: playback)
                     }
@@ -48,6 +47,7 @@ struct SessionDetailView: View {
             do {
                 let loaded = try store.load(id: id)
                 session = loaded
+                timedNotes = StaffTimeline.notes(from: loaded.midiEvents)
                 playback.load(loaded, directory: try store.directory(for: id))
             } catch {
                 errorMessage = error.localizedDescription

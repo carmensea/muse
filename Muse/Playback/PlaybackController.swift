@@ -174,7 +174,7 @@ final class PlaybackController {
             stop()
             return
         }
-        if pos - position >= 1.0 / 30 || pos < position { position = pos }
+        if pos - position >= 1.0 / 60 || pos < position { position = pos }
     }
 
     private func currentOutput() -> (any MIDIOutput)? {
