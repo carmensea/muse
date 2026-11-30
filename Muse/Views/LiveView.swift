@@ -12,6 +12,7 @@ struct LiveView: View {
     @AppStorage("octaveConvention") private var convention: OctaveConvention = .middleC4
     @AppStorage("showLog") private var showLog = false
     @AppStorage("showSimulator") private var showSimulator = false
+    @AppStorage("inputMode") private var inputMode: InputMode = .midi
     @State private var showSessions = false
 
     var body: some View {
@@ -27,9 +28,10 @@ struct LiveView: View {
                             StaffView(held: live.notes.heldPitches, sustained: live.notes.sustainedOnlyPitches, convention: convention)
                                 .overlay(alignment: .bottom) {
                                     if live.notes.soundingPitches.isEmpty {
-                                        Text(midi.sources.isEmpty && !showSimulator ? "Connect your keyboard with USB" : "Play something")
+                                        Text(idleHint)
                                             .font(.system(size: 22, weight: .light, design: .rounded))
                                             .foregroundStyle(.tertiary)
+                                            .multilineTextAlignment(.center)
                                     }
                                 }
                         }
@@ -40,14 +42,16 @@ struct LiveView: View {
                     if showSimulator {
                         SimulatorPanel(simulator: simulator)
                     }
-                    PianoKeyboardView(
-                        held: live.notes.heldPitches,
-                        sustained: live.notes.sustainedOnlyPitches,
-                        convention: convention,
-                        onPress: showSimulator ? { simulator.noteOn($0) } : nil,
-                        onRelease: showSimulator ? { simulator.noteOff($0) } : nil
-                    )
-                    .frame(height: 130)
+                    if inputMode == .touch {
+                        PianoKeyboardView(
+                            held: live.notes.heldPitches,
+                            sustained: live.notes.sustainedOnlyPitches,
+                            convention: convention,
+                            onPress: { simulator.noteOn($0) },
+                            onRelease: { simulator.noteOff($0) }
+                        )
+                        .frame(height: 130)
+                    }
                 }
                 .padding(24)
 
@@ -60,12 +64,20 @@ struct LiveView: View {
             }
             .animation(.snappy, value: showLog)
             .animation(.snappy, value: showSimulator)
+            .animation(.snappy, value: inputMode)
             .fullScreenCover(isPresented: $showSessions) { SessionListView(store: store, playback: playback) }
-            .navigationTitle("Muse")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("Input", selection: $inputMode) {
+                        ForEach(InputMode.allCases) { Label($0.label, systemImage: $0.systemImage).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 220)
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     ConnectionStatusView(status: midi.status, sources: midi.sources)
+                        .fixedSize()
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     SustainIndicator(isDown: live.notes.isSustainPedalDown)
@@ -94,6 +106,14 @@ struct LiveView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var idleHint: String {
+        switch inputMode {
+        case .midi: midi.sources.isEmpty ? "Connect your keyboard with USB" : "Play something"
+        case .touch: "Play the keyboard below"
+        case .microphone: "Note detection from the microphone isn't built yet.\nTurn the mic on (toolbar) to record audio."
         }
     }
 }
