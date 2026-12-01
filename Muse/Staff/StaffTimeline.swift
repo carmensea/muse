@@ -38,11 +38,17 @@ enum StaffTimeline {
         return notes
     }
 
-    /// Notes grouped into chords: onsets within `window` of the group's first onset share a column.
-    static func chords(_ notes: [TimedNote], window: TimeInterval = 0.05) -> [[TimedNote]] {
+    /// Notes grouped into chords. Onsets within `window` of the group's first onset share a
+    /// column, as does a rolled chord: a new pitch within `rolledWindow` while every note of the
+    /// group is still held `holdMargin` after it lands. A legato run releases each note as the
+    /// next one starts, so it stays one column per note.
+    static func chords(_ notes: [TimedNote], window: TimeInterval = 0.05,
+                       rolledWindow: TimeInterval = 0.25, holdMargin: TimeInterval = 0.1) -> [[TimedNote]] {
         var groups: [[TimedNote]] = []
         for note in notes.sorted(by: { $0.onset < $1.onset }) {
-            if let first = groups.last?.first, note.onset - first.onset <= window {
+            if let group = groups.last, let first = group.first, note.onset - first.onset <= rolledWindow,
+               note.onset - first.onset <= window
+                || (!group.contains { $0.pitch == note.pitch } && group.allSatisfy { $0.isSounding(at: note.onset + holdMargin) }) {
                 groups[groups.count - 1].append(note)
             } else {
                 groups.append([note])

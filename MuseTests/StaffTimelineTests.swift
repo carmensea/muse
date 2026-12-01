@@ -26,4 +26,16 @@ struct StaffTimelineTests {
         let chords = StaffTimeline.chords(notes)
         #expect(chords.map { $0.map(\.pitch) } == [[60, 64, 67], [72]], "window measured from the chord's first onset")
     }
+
+    @Test func rolledChordSharesAColumnButARunDoesNot() {
+        // Rolled: each note still held well after the next lands (last one never released).
+        let rolled = StaffTimeline.notes(from: [on(0, 48), on(0.08, 52), on(0.17, 55), on(0.24, 60), off(1, 48), off(1, 52), off(1, 55)])
+        #expect(StaffTimeline.chords(rolled).map { $0.map(\.pitch) } == [[48, 52, 55, 60]])
+        // Legato run: each note let go just after the next starts.
+        let run = StaffTimeline.notes(from: [on(0, 60), on(0.12, 62), off(0.15, 60), on(0.24, 64), off(0.27, 62), off(0.5, 64)])
+        #expect(StaffTimeline.chords(run).map { $0.map(\.pitch) } == [[60], [62], [64]])
+        // Same pitch re-struck inside the roll window opens a new column.
+        let repeated = StaffTimeline.notes(from: [on(0, 60), on(0, 64), on(0.2, 60), off(1, 60), off(1, 64)])
+        #expect(StaffTimeline.chords(repeated).map { $0.map(\.pitch) } == [[60, 64], [60]])
+    }
 }
