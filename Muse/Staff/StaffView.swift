@@ -21,7 +21,8 @@ struct StaffView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .frame(height: 28)
-            Text(ChordNamer.name(for: notes.map(\.pitch)) ?? " ")
+            // Keys actually down name the chord; pedal leftovers only count when they don't.
+            Text(ChordNamer.name(for: held) ?? ChordNamer.name(for: notes.map(\.pitch)) ?? " ")
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .frame(height: 28)
         }

@@ -105,9 +105,10 @@ struct ScrollingStaffView: View {
                     .foregroundStyle(sounding ? Color.primary : Color.secondary)
                 notesLayer.draw(text, at: CGPoint(x: x, y: 28.5 * s + (CGFloat(row) + 0.5) * 1.7 * s))
             }
-            // Chord name from everything sounding at this onset, so rolled chords and notes
-            // added over a held bass still get named.
-            let sounding = notes.lazy.filter { $0.onset <= onset && ($0.release ?? .infinity) > onset }.map(\.pitch)
+            // Chord name from everything sounding once the whole strike has landed, so rolled
+            // chords and notes added over a held bass still get named.
+            let landed = chord.map(\.onset).max() ?? onset
+            let sounding = notes.lazy.filter { $0.onset <= landed && ($0.release ?? .infinity) > landed }.map(\.pitch)
             if let chord = ChordNamer.name(for: sounding) {
                 notesLayer.draw(Text(chord).font(chordFont).foregroundStyle(Color.primary),
                                 at: CGPoint(x: x, y: 28.5 * s + (nameRows + 0.5) * 1.7 * s))
