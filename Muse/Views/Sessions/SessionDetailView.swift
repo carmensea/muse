@@ -10,6 +10,10 @@ struct SessionDetailView: View {
     @State private var session: RecordingSession?
     @State private var timedNotes: [TimedNote] = []
     @State private var errorMessage: String?
+    @State private var isTrimming = false
+    @State private var trimStart: TimeInterval = 0
+    @State private var trimEnd: TimeInterval = 0
+    @State private var trimMessage: String?
 
     var body: some View {
         Group {
@@ -28,6 +32,11 @@ struct SessionDetailView: View {
                     PlaybackBar(playback: playback)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 8)
+                    if isTrimming {
+                        trimBar(session)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 8)
+                    }
                     Divider()
                     details(session)
                         .frame(maxHeight: 200)
@@ -41,17 +50,71 @@ struct SessionDetailView: View {
         }
         .navigationTitle(session?.title ?? "Session")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isTrimming.toggle()
+                } label: {
+                    Label("Trim", systemImage: "scissors")
+                }
+                .disabled(session == nil)
+            }
+        }
+        .animation(.snappy, value: isTrimming)
         .task {
             do {
                 let loaded = try store.load(id: id)
                 session = loaded
                 timedNotes = StaffTimeline.notes(from: loaded.midiEvents)
                 playback.load(loaded, directory: try store.directory(for: id))
+                trimEnd = playback.duration
             } catch {
                 errorMessage = error.localizedDescription
             }
         }
         .onDisappear { playback.stop() }
+    }
+
+    /// Start and end cut points set from the playhead, and a button that saves the cut as a new session.
+    private func trimBar(_ session: RecordingSession) -> some View {
+        HStack(spacing: 16) {
+            cutPoint("Start", time: $trimStart)
+            cutPoint("End", time: $trimEnd)
+            Spacer()
+            if let trimMessage {
+                Text(trimMessage).font(.caption).foregroundStyle(.secondary)
+            }
+            Button("Save as New Session") { Task { await saveTrim(session) } }
+                .buttonStyle(.borderedProminent)
+                .disabled(trimEnd - trimStart < 0.1)
+        }
+        .font(.subheadline)
+    }
+
+    private func cutPoint(_ label: String, time: Binding<TimeInterval>) -> some View {
+        HStack(spacing: 6) {
+            Text("\(label) \(time.wrappedValue.clockString)").monospacedDigit()
+            Button("Set") { time.wrappedValue = playback.position }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Set \(label.lowercased()) to playhead")
+        }
+    }
+
+    private func saveTrim(_ session: RecordingSession) async {
+        playback.pause()
+        let trimmed = SessionTrimmer.trim(session, from: trimStart, to: trimEnd)
+        do {
+            if let audio = session.audio, let range = SessionTrimmer.audioRange(audio, start: trimStart, end: trimEnd) {
+                let source = try store.directory(for: id).appending(path: audio.fileName)
+                let destination = try store.directory(for: trimmed.id).appending(path: audio.fileName)
+                try await SessionTrimmer.exportAudio(from: source, to: destination, range: range)
+            }
+            try store.save(trimmed)
+            trimMessage = "Saved “\(trimmed.title)”"
+        } catch {
+            try? store.delete(id: trimmed.id)
+            trimMessage = error.localizedDescription
+        }
     }
 
     /// Metadata and the raw event list, in a scrolling list under the staff.
