@@ -19,10 +19,10 @@ struct SessionDetailView: View {
         Group {
             if let session {
                 VStack(spacing: 0) {
+                    // Everything below the staff is fixed height; the staff gets what's left.
                     ScrollingStaffView(notes: timedNotes, position: playback.position, convention: convention)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.horizontal, 8)
-                        .layoutPriority(1)
                     PianoKeyboardView(held: playback.notes.heldPitches,
                                       sustained: playback.notes.sustainedOnlyPitches,
                                       convention: convention)
@@ -30,6 +30,7 @@ struct SessionDetailView: View {
                         .padding(.horizontal, 20)
                         .padding(.bottom, 12)
                     PlaybackBar(playback: playback)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 8)
                     if isTrimming {
@@ -39,7 +40,7 @@ struct SessionDetailView: View {
                     }
                     Divider()
                     details(session)
-                        .frame(maxHeight: 200)
+                        .frame(height: 200)
                 }
             } else if let errorMessage {
                 ContentUnavailableView("Couldn't Open Session", systemImage: "exclamationmark.triangle",
