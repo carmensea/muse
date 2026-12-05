@@ -102,18 +102,14 @@ enum FolderExport {
         let fileManager = FileManager.default
         let jamFolder = root.appending(path: jamFolderName, directoryHint: .isDirectory)
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
-        _ = adoptRenamedFolder(named: jamFolderName, in: root)
         try fileManager.createDirectory(at: jamFolder, withIntermediateDirectories: true)
-        let oldFolderName = adoptRenamedFolder(named: recording.folderName, in: jamFolder)
         let folder = destination(in: root, jamFolderName: jamFolderName, recordingFolderName: recording.folderName)
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        // The audio copy Muse wrote under the old title follows the folder's new name.
-        if let oldFolderName {
-            for ext in audioExtensions {
-                guard let old = existingItem(named: "\(oldFolderName).\(ext)", in: folder),
-                      existingItem(named: "\(recording.folderName).\(ext)", in: folder) == nil else { continue }
-                try? fileManager.moveItem(at: old, to: folder.appending(path: "\(recording.folderName).\(ext)"))
-            }
+
+        // Left over from a save the app was killed in the middle of; cleared first to free the space.
+        for name in (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name.hasPrefix(".") && name.hasSuffix(partialSuffix) {
+            try? fileManager.removeItem(at: folder.appending(path: name))
         }
 
         let audioSourceIsMissing = recording.audioURL.map { !fileManager.fileExists(atPath: $0.path) } ?? false
@@ -151,31 +147,12 @@ enum FolderExport {
                 try? fileManager.removeItem(at: stale)
             }
         }
-        // Left over from a save the app was killed in the middle of.
-        for name in (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
-        where name.hasPrefix(".") && name.hasSuffix(partialSuffix) {
-            try? fileManager.removeItem(at: folder.appending(path: name))
-        }
     }
 
     /// The item in `folder` whose name matches `name` ignoring case, as the iPad's file system does.
     private static func existingItem(named name: String, in folder: URL) -> URL? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         return names.first { $0.caseInsensitiveCompare(name) == .orderedSame }.map { folder.appending(path: $0) }
-    }
-
-    /// After a rename, the item's earlier export folder ("Old Title [tag]") is renamed to `name`
-    /// ("New Title [tag]") so the user's files in it come along, instead of leaving a duplicate.
-    /// Returns the old name if it moved one.
-    private static func adoptRenamedFolder(named name: String, in parent: URL) -> String? {
-        guard existingItem(named: name, in: parent) == nil,
-              let open = name.lastIndex(of: "["), name.hasSuffix("]") else { return nil }
-        let tagSuffix = " " + String(name[open...])
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
-        guard let old = names.first(where: { $0.hasSuffix(tagSuffix) }),
-              (try? FileManager.default.moveItem(at: parent.appending(path: old), to: parent.appending(path: name))) != nil
-        else { return nil }
-        return old
     }
 
     private static let partialSuffix = ".partial"
@@ -221,9 +198,10 @@ enum FolderExport {
     }
 
     /// A folder name per item: its cleaned-up title plus a tag from its own id, such as
-    /// "Dec 5, 2026 [3f9a1c]". Jam sessions default to the date and takes to the minute, so titles
+    /// "Dec 5, 2026 [3f9a1c2b]". Jam sessions default to the date and takes to the minute, so titles
     /// repeat often; the tag keeps every folder separate, and because it depends only on the item
     /// itself, a folder's name never changes when other items are added, renamed or deleted.
+    /// Renaming the item itself saves to a new folder; the old one is left for the user.
     static func folderNames(for items: [(id: UUID, title: String)], fallback: String) -> [UUID: String] {
         var names: [UUID: String] = [:]
         for item in items { names[item.id] = folderName(title: item.title, id: item.id, fallback: fallback) }
