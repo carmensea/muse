@@ -1,6 +1,8 @@
 import Foundation
 
 /// Sessions on disk: `<root>/<uuid>/session.json`, with any audio next to it in the same folder.
+/// Jam seshes are one list in `<root>/jamseshes.json`; a session joins one through its `jamSeshID`,
+/// so session folders never move and `directory(for:)` stays put.
 @MainActor
 final class FileSessionStore: SessionStore {
     enum StoreError: LocalizedError {
@@ -14,6 +16,7 @@ final class FileSessionStore: SessionStore {
     }
 
     static let sessionFileName = "session.json"
+    static let jamSeshesFileName = "jamseshes.json"
 
     let rootURL: URL
     private let encoder: JSONEncoder = {
@@ -62,6 +65,45 @@ final class FileSessionStore: SessionStore {
         let folder = folder(for: id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
+    }
+
+    func listJamSeshes() throws -> [JamSesh] {
+        try readJamSeshes().sorted { $0.createdAt > $1.createdAt }
+    }
+
+    func saveJamSesh(_ jamSesh: JamSesh) throws {
+        var all = try readJamSeshes()
+        if let index = all.firstIndex(where: { $0.id == jamSesh.id }) {
+            all[index] = jamSesh
+        } else {
+            all.append(jamSesh)
+        }
+        try writeJamSeshes(all)
+    }
+
+    func deleteJamSesh(id: UUID) throws {
+        // Sessions first: if this fails partway, the jam sesh is still listed with what's left in it.
+        for session in try list() where session.jamSeshID == id {
+            try delete(id: session.id)
+        }
+        var all = try readJamSeshes()
+        guard let index = all.firstIndex(where: { $0.id == id }) else { return }
+        all.remove(at: index)
+        try writeJamSeshes(all)
+    }
+
+    private var jamSeshesFile: URL {
+        rootURL.appending(path: Self.jamSeshesFileName)
+    }
+
+    private func readJamSeshes() throws -> [JamSesh] {
+        guard FileManager.default.fileExists(atPath: jamSeshesFile.path) else { return [] }
+        return try JSONDecoder().decode([JamSesh].self, from: Data(contentsOf: jamSeshesFile))
+    }
+
+    private func writeJamSeshes(_ jamSeshes: [JamSesh]) throws {
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        try encoder.encode(jamSeshes).write(to: jamSeshesFile, options: .atomic)
     }
 
     private func folder(for id: UUID) -> URL {

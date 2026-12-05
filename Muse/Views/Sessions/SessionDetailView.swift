@@ -54,6 +54,7 @@ struct SessionDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    if !isTrimming, trimEnd <= trimStart { trimStart = 0; trimEnd = playback.duration }
                     isTrimming.toggle()
                 } label: {
                     Label("Trim", systemImage: "scissors")
@@ -76,28 +77,52 @@ struct SessionDetailView: View {
         .onDisappear { playback.stop() }
     }
 
-    /// Start and end cut points set from the playhead, and a button that saves the cut as a new session.
+    /// A strip of the session with draggable start and end handles (the cut-away parts grayed
+    /// out), the cut times with buttons to snap them to the playhead, and a button that saves
+    /// the cut as a new session.
     private func trimBar(_ session: RecordingSession) -> some View {
-        HStack(spacing: 16) {
-            cutPoint("Start", time: $trimStart)
-            cutPoint("End", time: $trimEnd)
-            Spacer()
-            if let trimMessage {
-                Text(trimMessage).font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            TrimRangeView(notes: timedNotes, duration: playback.duration, playhead: playback.position,
+                          start: $trimStart, end: $trimEnd) { time in
+                playback.seek(to: time)
             }
-            Button("Save as New Session") { Task { await saveTrim(session) } }
-                .buttonStyle(.borderedProminent)
-                .disabled(trimEnd - trimStart < 0.1)
+            HStack(spacing: 16) {
+                cutPoint("Start", time: $trimStart)
+                Text("Keep \((trimEnd - trimStart).clockString)")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                cutPoint("End", time: $trimEnd)
+                Spacer()
+                if let trimMessage {
+                    Text(trimMessage).font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Save as New Session") { Task { await saveTrim(session) } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(trimEnd - trimStart < TrimRangeView.minimumLength)
+            }
+            .font(.subheadline)
         }
-        .font(.subheadline)
+        .onChange(of: trimStart) { trimMessage = nil }
+        .onChange(of: trimEnd) { trimMessage = nil }
     }
 
     private func cutPoint(_ label: String, time: Binding<TimeInterval>) -> some View {
         HStack(spacing: 6) {
             Text("\(label) \(time.wrappedValue.clockString)").monospacedDigit()
-            Button("Set") { time.wrappedValue = playback.position }
+            Button("Set to Playhead") { setCut(time, to: playback.position, isStart: label == "Start") }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
                 .accessibilityLabel("Set \(label.lowercased()) to playhead")
+        }
+    }
+
+    /// Snaps a cut to `position`, keeping start before end.
+    private func setCut(_ time: Binding<TimeInterval>, to position: TimeInterval, isStart: Bool) {
+        let minimum = TrimRangeView.minimumLength
+        if isStart {
+            time.wrappedValue = max(0, min(position, trimEnd - minimum))
+        } else {
+            time.wrappedValue = min(playback.duration, max(position, trimStart + minimum))
         }
     }
 

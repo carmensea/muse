@@ -15,6 +15,9 @@ struct LiveView: View {
     @AppStorage("showSimulator") private var showSimulator = false
     @AppStorage("inputMode") private var inputMode: InputMode = .midi
     @State private var showSessions = false
+    @State private var isNamingJamSesh = false
+    @State private var jamSeshTitle = ""
+    @State private var jamSeshError: String?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -40,6 +43,7 @@ struct LiveView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 260)
                     Spacer(minLength: 0)
+                    JamSeshBanner(recording: recording, store: store)
                     RecordingControls(controller: recording)
                     if showSimulator {
                         SimulatorPanel(simulator: simulator)
@@ -70,7 +74,18 @@ struct LiveView: View {
             .task(id: shouldListen) {
                 if shouldListen { await pitchInput.start() } else { pitchInput.stop() }
             }
-            .fullScreenCover(isPresented: $showSessions) { SessionListView(store: store, playback: playback) }
+            .fullScreenCover(isPresented: $showSessions) {
+                SessionListView(store: store, playback: playback, recording: recording)
+            }
+            .newJamSeshPrompt(isPresented: $isNamingJamSesh, title: $jamSeshTitle) { title in
+                do {
+                    // New takes go into it until the banner's Leave button.
+                    recording.jamSesh = try store.createJamSesh(title: title)
+                } catch {
+                    jamSeshError = error.localizedDescription
+                }
+            }
+            .errorAlert("Couldn't Create Jam Sesh", message: $jamSeshError)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -87,6 +102,13 @@ struct LiveView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     SustainIndicator(isDown: live.notes.isSustainPedalDown)
                     MicrophoneToggle()
+                    Button {
+                        jamSeshTitle = ""
+                        isNamingJamSesh = true
+                    } label: {
+                        Label("New Jam Sesh", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(recording.isRecording)
                     Button {
                         showSessions = true
                     } label: {

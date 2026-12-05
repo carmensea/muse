@@ -61,7 +61,8 @@ enum SessionTrimmer {
                                duration: range.upperBound - range.lowerBound, sampleRate: track.sampleRate)
         }
         return RecordingSession(title: session.title + " (trim)", startedAt: session.startedAt + start,
-                                duration: length, midiEvents: events, audio: audio)
+                                duration: length, midiEvents: events, audio: audio,
+                                jamSeshID: session.jamSeshID)
     }
 
     /// The slice of the audio file (in file seconds) that falls inside the cut, or nil if none does.

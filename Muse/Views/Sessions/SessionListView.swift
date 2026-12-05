@@ -1,55 +1,190 @@
 import SwiftUI
 
-/// The journal: every saved session, newest first. Present it as a sheet; it brings its own stack.
+/// The journal: jam sesh folders, then every loose session, newest first. Present it as a sheet;
+/// it brings its own stack.
 struct SessionListView: View {
     let store: any SessionStore
     let playback: PlaybackController
+    let recording: RecordingController
 
     @Environment(\.dismiss) private var dismiss
     @State private var sessions: [RecordingSession] = []
+    @State private var jamSeshes: [JamSesh] = []
     @State private var errorMessage: String?
+    @State private var isNamingNewJamSesh = false
+    @State private var isRenaming = false
+    /// Kept after the prompt closes, so the Rename action still knows its target.
+    @State private var renameTarget: JamSesh?
+    @State private var pendingDelete: JamSesh?
+    @State private var titleDraft = ""
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(sessions) { session in
-                    NavigationLink(value: session.id) {
-                        SessionRow(session: session)
+                jamSeshSection
+                Section {
+                    ForEach(looseSessions) { session in
+                        NavigationLink(value: session.id) {
+                            SessionRow(session: session)
+                        }
+                        .contextMenu {
+                            MoveToJamSeshMenu(session: session, jamSeshes: jamSeshes) { move(session, to: $0) }
+                        }
+                    }
+                    .onDelete(perform: delete)
+                } header: {
+                    if !jamSeshes.isEmpty && !looseSessions.isEmpty {
+                        Text("Recordings")
                     }
                 }
-                .onDelete(perform: delete)
             }
             .overlay {
                 if let errorMessage {
                     ContentUnavailableView("Couldn't Load Sessions", systemImage: "exclamationmark.triangle",
                                            description: Text(errorMessage))
-                } else if sessions.isEmpty {
+                } else if sessions.isEmpty && jamSeshes.isEmpty {
                     ContentUnavailableView("No Sessions Yet", systemImage: "pianokeys",
-                                           description: Text("Tap Record and play something."))
+                                           description: Text("Tap Record and play something, or start a New Jam Sesh."))
                 }
             }
             .navigationTitle("Sessions")
             .navigationDestination(for: UUID.self) { SessionDetailView(store: store, id: $0, playback: playback) }
+            .navigationDestination(for: JamSesh.self) {
+                JamSeshView(jamSesh: $0, store: store, recording: recording, onJam: { dismiss() })
+            }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        titleDraft = ""
+                        isNamingNewJamSesh = true
+                    } label: {
+                        Label("New Jam Sesh", systemImage: "folder.badge.plus")
+                            .labelStyle(.titleAndIcon)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
+            .newJamSeshPrompt(isPresented: $isNamingNewJamSesh, title: $titleDraft, create: { createJamSesh(title: $0) })
+            .renameJamSeshPrompt(isPresented: $isRenaming, title: $titleDraft) { title in
+                if let renameTarget { rename(renameTarget, to: title) }
+            }
+            .confirmationDialog("Delete Jam Sesh?",
+                                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                                titleVisibility: .visible, presenting: pendingDelete) { jamSesh in
+                Button(deleteLabel(for: jamSesh), role: .destructive) { deleteJamSesh(jamSesh) }
+            } message: { jamSesh in
+                Text("“\(jamSesh.title)” and every recording in it will be deleted. This can't be undone.")
+            }
             .onAppear(perform: reload)
+        }
+    }
+
+    /// Jam sesh folders, above the loose recordings.
+    @ViewBuilder private var jamSeshSection: some View {
+        if !jamSeshes.isEmpty {
+            Section("Jam Seshes") {
+                ForEach(jamSeshes) { jamSesh in
+                    NavigationLink(value: jamSesh) {
+                        JamSeshRow(jamSesh: jamSesh, recordingCount: recordingCount(in: jamSesh),
+                                   isActive: recording.jamSesh?.id == jamSesh.id)
+                    }
+                    .contextMenu {
+                        Button("Rename", systemImage: "pencil") { startRenaming(jamSesh) }
+                        Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = jamSesh }
+                    }
+                    .swipeActions {
+                        // Not role: .destructive, which removes the row before the confirmation.
+                        Button("Delete", systemImage: "trash") { pendingDelete = jamSesh }
+                            .tint(.red)
+                        Button("Rename", systemImage: "pencil") { startRenaming(jamSesh) }
+                            .tint(.indigo)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Sessions not filed in a jam sesh that still exists. An unknown `jamSeshID` shows here, not nowhere.
+    private var looseSessions: [RecordingSession] {
+        let ids = Set(jamSeshes.map(\.id))
+        return sessions.filter { session in session.jamSeshID.map { !ids.contains($0) } ?? true }
+    }
+
+    private func recordingCount(in jamSesh: JamSesh) -> Int {
+        sessions.count { $0.jamSeshID == jamSesh.id }
+    }
+
+    private func deleteLabel(for jamSesh: JamSesh) -> String {
+        switch recordingCount(in: jamSesh) {
+        case 0: "Delete Jam Sesh"
+        case 1: "Delete Jam Sesh and 1 Recording"
+        case let count: "Delete Jam Sesh and \(count) Recordings"
         }
     }
 
     private func reload() {
         do {
             sessions = try store.list()
+            jamSeshes = try store.listJamSeshes()
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    /// New takes go into the new jam sesh from now on.
+    private func createJamSesh(title: String) {
+        do {
+            recording.jamSesh = try store.createJamSesh(title: title)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        reload()
+    }
+
+    private func startRenaming(_ jamSesh: JamSesh) {
+        titleDraft = jamSesh.title
+        renameTarget = jamSesh
+        isRenaming = true
+    }
+
+    private func rename(_ jamSesh: JamSesh, to title: String) {
+        do {
+            let renamed = try store.renameJamSesh(jamSesh, to: title)
+            recording.jamSeshRenamed(renamed)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        reload()
+    }
+
+    private func deleteJamSesh(_ jamSesh: JamSesh) {
+        do {
+            try store.deleteJamSesh(id: jamSesh.id)
+            recording.jamSeshDeleted(id: jamSesh.id)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        reload()
+    }
+
+    private func move(_ session: RecordingSession, to jamSeshID: UUID?) {
+        do {
+            try store.move(sessionID: session.id, toJamSesh: jamSeshID)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        reload()
+    }
+
     private func delete(at offsets: IndexSet) {
-        for session in offsets.map({ sessions[$0] }) {
+        for session in offsets.map({ looseSessions[$0] }) {
             do {
                 try store.delete(id: session.id)
             } catch {
@@ -60,7 +195,8 @@ struct SessionListView: View {
     }
 }
 
-private struct SessionRow: View {
+/// One recording in a list: title, date, length, note count and whether it has audio.
+struct SessionRow: View {
     let session: RecordingSession
 
     var body: some View {
