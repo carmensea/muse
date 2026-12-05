@@ -17,9 +17,12 @@ struct TrimRangeView: View {
     private let hitWidth: CGFloat = 44
     private let height: CGFloat = 60
 
-    /// Where each handle was when its drag began. Separate, so dragging both at once works.
-    @State private var startDragOrigin: TimeInterval?
-    @State private var endDragOrigin: TimeInterval?
+    /// Where a drag began and where its handle was then.
+    private struct DragStart { var location: CGPoint; var time: TimeInterval }
+    /// One per handle, so dragging both at once works. Matched on the touch's start location, so
+    /// a drag SwiftUI cancelled (no `onEnded`) can't leak into the next one.
+    @State private var startDrag: DragStart?
+    @State private var endDrag: DragStart?
 
     var body: some View {
         GeometryReader { geo in
@@ -108,12 +111,16 @@ struct TrimRangeView: View {
             // Global space: the handle moves under the finger, so its own space would drift.
             DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { value in
-                    let origin = (isStart ? startDragOrigin : endDragOrigin) ?? time.wrappedValue
-                    if isStart { startDragOrigin = origin } else { endDragOrigin = origin }
+                    var drag = isStart ? startDrag : endDrag
+                    if drag?.location != value.startLocation {
+                        drag = DragStart(location: value.startLocation, time: time.wrappedValue)
+                        if isStart { startDrag = drag } else { endDrag = drag }
+                    }
+                    let origin = drag?.time ?? time.wrappedValue
                     set(isStart, to: origin + Double(value.translation.width / scale.width) * scale.duration)
                 }
                 .onEnded { _ in
-                    if isStart { startDragOrigin = nil } else { endDragOrigin = nil }
+                    if isStart { startDrag = nil } else { endDrag = nil }
                     onSeek(isStart ? start : end)
                 }
         )

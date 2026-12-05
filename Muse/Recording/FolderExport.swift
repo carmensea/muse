@@ -6,8 +6,8 @@ import Foundation
 ///     <Documents>/Exports/<jam session title>/<recording title>/session.json
 ///                                                              /<recording title>.m4a
 ///
-/// One recording or the whole jam session at a time. Saving again replaces that recording's folder, so
-/// it is safe to repeat after more takes or a trim. Recordings deleted in Muse are not deleted from Exports.
+/// One recording or the whole jam session at a time. Saving again replaces the files Muse wrote, so it
+/// is safe to repeat after more takes or a trim; other files in the folder are left alone. Recordings deleted in Muse are not deleted from Exports.
 ///
 /// Gather a `Plan` on the main actor (it reads the store), then hand it to `export(_:)`, which copies
 /// the files off the main actor.
@@ -47,14 +47,11 @@ enum FolderExport {
 
     // MARK: - Planning (main actor)
 
-    /// Reads the jam session's recordings from `store`. Pass `sessionIDs` to save only those recordings;
-    /// folder names are still worked out against the whole jam session (and the jam folder against
-    /// every jam session), so a recording lands in the same folder whether saved alone or with the rest.
+    /// Reads the jam session's recordings from `store`. Pass `sessionIDs` to save only those recordings.
     @MainActor
     static func plan(for jamSesh: JamSesh, store: any SessionStore, only sessionIDs: Set<UUID>? = nil) throws -> Plan {
         let sessions = try store.list().filter { $0.jamSeshID == jamSesh.id }
         let names = recordingFolderNames(for: sessions)
-        let jamNames = folderNames(for: try store.listJamSeshes().map { ($0.id, $0.title) })
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
@@ -66,9 +63,8 @@ enum FolderExport {
                                         sessionJSON: try encoder.encode(session),
                                         audioURL: audioURL))
         }
-        let jamFolderName = jamNames[jamSesh.id]
-            ?? name(for: jamSesh.title, fallback: "Jam Session \(shortTag(jamSesh.id))")
-        return Plan(jamFolderName: jamFolderName, recordings: recordings)
+        return Plan(jamFolderName: folderName(title: jamSesh.title, id: jamSesh.id, fallback: "Jam Session"),
+                    recordings: recordings)
     }
 
     // MARK: - Writing (off the main actor)
@@ -76,9 +72,17 @@ enum FolderExport {
     /// Saves everything in `plan` under `root` (normally `defaultRoot`) on a background thread and
     /// returns how many recordings were saved.
     static func export(_ plan: Plan, to root: URL = FolderExport.defaultRoot) async throws -> Int {
-        try await Task.detached(priority: .userInitiated) {
+        try await writer.write(plan, to: root)
+    }
+
+    /// Every save in the app goes through this one actor, so saves run one after another even if
+    /// the screen that started one has gone. Its method never suspends, so calls can't interleave.
+    private static let writer = Writer()
+
+    private actor Writer {
+        func write(_ plan: Plan, to root: URL) throws -> Int {
             try FolderExport.write(plan, to: root)
-        }.value
+        }
     }
 
     /// Writes every recording in `plan` under `root`. Returns the number of recordings written.
@@ -89,34 +93,47 @@ enum FolderExport {
         return plan.recordings.count
     }
 
-    /// Writes one recording's folder, replacing the whole folder so nothing from an earlier save
-    /// (such as audio a trim has since dropped) is left behind. The new folder is built next to the
-    /// old one and swapped in only once it is complete.
+    /// Writes one recording's folder. Only files Muse writes are replaced (session.json and the
+    /// "<folder name>.<ext>" audio copy), so anything the user added in the Files app stays. Audio
+    /// is copied under a hidden temporary name and moved into place once complete.
     static func write(_ recording: Recording, jamFolderName: String, to root: URL) throws {
         let fileManager = FileManager.default
         let folder = destination(in: root, jamFolderName: jamFolderName, recordingFolderName: recording.folderName)
-        let parent = folder.deletingLastPathComponent()
-        try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
-        // A leading dot keeps the half-written folder hidden in the Files app.
-        let staging = parent.appending(path: ".saving-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
-        do {
-            try recording.sessionJSON.write(to: staging.appending(path: sessionFileName), options: .atomic)
-            // A take whose audio file went missing still saves its MIDI.
-            if let audioURL = recording.audioURL, fileManager.fileExists(atPath: audioURL.path) {
-                let copy = staging.appending(path: audioFileName(for: recording.folderName, source: audioURL))
-                try fileManager.copyItem(at: audioURL, to: copy)
-            }
-            if fileManager.fileExists(atPath: folder.path) {
-                _ = try fileManager.replaceItemAt(folder, withItemAt: staging)
-            } else {
-                try fileManager.moveItem(at: staging, to: folder)
-            }
-        } catch {
-            try? fileManager.removeItem(at: staging)
-            throw error
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let existing = try fileManager.contentsOfDirectory(atPath: folder.path)
+
+        // Left over from a save the app was killed in the middle of.
+        for name in existing where name.hasPrefix(".") && name.hasSuffix(partialSuffix) {
+            try? fileManager.removeItem(at: folder.appending(path: name))
+        }
+
+        try recording.sessionJSON.write(to: folder.appending(path: sessionFileName), options: .atomic)
+
+        // A take whose audio file went missing still saves its MIDI.
+        var keep: String?
+        if let audioURL = recording.audioURL, fileManager.fileExists(atPath: audioURL.path) {
+            let name = audioFileName(for: recording.folderName, source: audioURL)
+            let partial = folder.appending(path: ".\(name)\(partialSuffix)")
+            try? fileManager.removeItem(at: partial)
+            try fileManager.copyItem(at: audioURL, to: partial)
+            let copy = folder.appending(path: name)
+            if fileManager.fileExists(atPath: copy.path) { try fileManager.removeItem(at: copy) }
+            try fileManager.moveItem(at: partial, to: copy)
+            keep = name
+        }
+
+        // Audio from an earlier save that this recording no longer has (a trim dropped it, or the
+        // file type changed).
+        let audioPrefix = recording.folderName + "."
+        for name in existing where name.hasPrefix(audioPrefix) && name != keep
+            && audioExtensions.contains((name as NSString).pathExtension.lowercased()) {
+            try? fileManager.removeItem(at: folder.appending(path: name))
         }
     }
+
+    private static let partialSuffix = ".partial"
+    /// Extensions of audio copies Muse may have written; only these are cleaned up.
+    private static let audioExtensions: Set<String> = ["m4a", "caf", "wav", "aac", "aif", "aiff", "mp3"]
 
     // MARK: - Names and paths
 
@@ -151,34 +168,29 @@ enum FolderExport {
         return name.isEmpty ? fallback : name
     }
 
-    /// A folder name per recording, unique within the jam session.
+    /// A folder name per recording.
     static func recordingFolderNames(for sessions: [RecordingSession]) -> [UUID: String] {
-        folderNames(for: sessions.map { ($0.id, $0.title) })
+        folderNames(for: sessions.map { ($0.id, $0.title) }, fallback: "Recording")
     }
 
-    /// A folder name per item, unique among `items`. A title no other item shares is used as is.
-    /// Items that share a title each get a tag from their own id, such as "Dec 5, 2026 [3f9a1c]".
-    /// Because the tag depends only on the item itself, trimming, reordering or deleting other items
-    /// never moves a folder onto another one's name.
-    static func folderNames(for items: [(id: UUID, title: String)]) -> [UUID: String] {
-        let bases = Dictionary(uniqueKeysWithValues: items.map { ($0.id, name(for: $0.title, fallback: $0.id.uuidString)) })
-        // Case-insensitive, as the iPad's file system is.
-        var counts: [String: Int] = [:]
-        for base in bases.values { counts[base.lowercased(), default: 0] += 1 }
+    /// A folder name per item: its cleaned-up title plus a tag from its own id, such as
+    /// "Dec 5, 2026 [3f9a1c]". Jam sessions default to the date and takes to the minute, so titles
+    /// repeat often; the tag keeps every folder separate, and because it depends only on the item
+    /// itself, a folder's name never changes when other items are added, renamed or deleted.
+    static func folderNames(for items: [(id: UUID, title: String)], fallback: String) -> [UUID: String] {
         var names: [UUID: String] = [:]
-        for (id, base) in bases {
-            if counts[base.lowercased(), default: 0] > 1 {
-                let tag = " [\(shortTag(id))]"
-                names[id] = String(base.prefix(maxNameLength - tag.count)) + tag
-            } else {
-                names[id] = base
-            }
-        }
+        for item in items { names[item.id] = folderName(title: item.title, id: item.id, fallback: fallback) }
         return names
     }
 
-    /// The first six hex digits of `id`, lowercased.
+    static func folderName(title: String, id: UUID, fallback: String) -> String {
+        let tag = " [\(shortTag(id))]"
+        let base = name(for: title, fallback: fallback)
+        return String(base.prefix(maxNameLength - tag.count)).trimmingCharacters(in: .whitespaces) + tag
+    }
+
+    /// The first eight hex digits of `id`, lowercased.
     static func shortTag(_ id: UUID) -> String {
-        String(id.uuidString.prefix(6)).lowercased()
+        String(id.uuidString.prefix(8)).lowercased()
     }
 }
