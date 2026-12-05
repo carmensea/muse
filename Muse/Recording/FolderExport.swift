@@ -21,9 +21,8 @@ enum FolderExport {
     /// iOS allows 255 UTF-8 bytes per name. Capping titles at 180 (measured decomposed) leaves room
     /// for the id tag, the audio extension and the hidden temporary copy's name.
     static let maxNameBytes = 180
-    /// Zero-width space, byte order mark, and the bidirectional embeddings, overrides and isolates.
-    private static let hiddenScalars: Set<UInt32> = [0x200B, 0xFEFF, 0x200E, 0x200F]
-        .union(0x202A...0x202E).union(0x2066...0x2069)
+    /// Zero-width space and byte order mark; bidirectional controls are caught by `isBidiControl`.
+    private static let hiddenScalars: Set<UInt32> = [0x200B, 0xFEFF]
     /// Whitespace, plus joiners with nothing to join at either end.
     private static let edgeTrim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200C}\u{200D}"))
 
@@ -120,9 +119,35 @@ enum FolderExport {
         }
 
         let audioSourceIsMissing = recording.audioURL.map { !fileManager.fileExists(atPath: $0.path) } ?? false
+        let newAudioName = recording.audioURL.flatMap {
+            audioSourceIsMissing ? nil : audioFileName(for: recording.folderName, source: $0)
+        }
+
+        // session.json names the audio file that will be beside it: the new copy, or the earlier copy
+        // kept because the source went missing (its own extension first); with neither, no audio.
+        // Encoded before any file is touched, so an encoding error leaves the earlier save intact.
+        var exported = recording.session
+        if exported.audio != nil {
+            var keptAudioName: String?
+            if audioSourceIsMissing {
+                let ownExtension = recording.audioURL?.pathExtension.lowercased() ?? ""
+                let order = [ownExtension] + audioExtensions.sorted().filter { $0 != ownExtension }
+                keptAudioName = order.lazy
+                    .compactMap { existingItem(named: "\(recording.folderName).\($0)", in: folder)?.lastPathComponent }
+                    .first
+            }
+            if let name = newAudioName ?? keptAudioName {
+                exported.audio?.fileName = name
+            } else {
+                exported.audio = nil
+            }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let sessionData = try encoder.encode(exported)
+
         var written: String?
-        if let audioURL = recording.audioURL, !audioSourceIsMissing {
-            let name = audioFileName(for: recording.folderName, source: audioURL)
+        if let audioURL = recording.audioURL, let name = newAudioName {
             let copy = folder.appending(path: name)
             let partial = folder.appending(path: ".\(name).\(UUID().uuidString)\(partialSuffix)")
             do {
@@ -141,20 +166,7 @@ enum FolderExport {
             written = name
         }
 
-        // session.json names the audio file actually beside it: the copy just written, or the earlier
-        // copy kept because the source went missing. With neither, the store's name is left as is.
-        var exported = recording.session
-        if exported.audio != nil {
-            let kept = audioSourceIsMissing
-                ? audioExtensions.sorted().lazy
-                    .compactMap { existingItem(named: "\(recording.folderName).\($0)", in: folder)?.lastPathComponent }
-                    .first
-                : nil
-            if let name = written ?? kept { exported.audio?.fileName = name }
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(exported).write(to: folder.appending(path: sessionFileName), options: .atomic)
+        try sessionData.write(to: folder.appending(path: sessionFileName), options: .atomic)
 
         // A take whose audio file went missing on this device keeps its earlier exported audio: it may
         // be the last copy. Otherwise remove copies under another extension, or all of them if a trim
@@ -201,19 +213,23 @@ enum FolderExport {
             if scalar == "/" || scalar == ":" || scalar == "\\" { return "-" }
             // Invisible characters that flip text direction or hide in a name are dropped. Other
             // format characters (joiners, flag tags, soft hyphens) are kept.
-            if hiddenScalars.contains(scalar.value) { return nil }
+            if scalar.properties.isBidiControl || hiddenScalars.contains(scalar.value) { return nil }
             if scalar.properties.generalCategory == .control || CharacterSet.newlines.contains(scalar) { return " " }
             return Character(scalar)
         })
         name = name.trimmingCharacters(in: edgeTrim)
-        while name.hasPrefix(".") {
-            name = String(name.dropFirst()).trimmingCharacters(in: edgeTrim)
+        // By scalar: a dot followed by a combining mark or joiner is one Character that still hides it.
+        while name.unicodeScalars.first == "." {
+            name = String(name.unicodeScalars.dropFirst()).trimmingCharacters(in: edgeTrim)
         }
         if name.count > maxNameLength {
             name = String(name.prefix(maxNameLength))
         }
-        // Measured decomposed, as the file system may store accents and Hangul split apart.
-        while name.decomposedStringWithCanonicalMapping.utf8.count > maxNameBytes { name.removeLast() }
+        // Measured both as given and decomposed, as the file system may store accents and Hangul
+        // split apart, while some symbols (such as the Kelvin sign) only shrink when decomposed.
+        while max(name.utf8.count, name.decomposedStringWithCanonicalMapping.utf8.count) > maxNameBytes {
+            name.removeLast()
+        }
         name = name.trimmingCharacters(in: edgeTrim)
         return name.isEmpty ? fallback : name
     }
@@ -237,7 +253,7 @@ enum FolderExport {
     static func folderName(title: String, id: UUID, fallback: String) -> String {
         let tag = " [\(shortTag(id))]"
         let base = name(for: title, fallback: fallback)
-        return String(base.prefix(maxNameLength - tag.count)).trimmingCharacters(in: .whitespaces) + tag
+        return String(base.prefix(maxNameLength - tag.count)).trimmingCharacters(in: edgeTrim) + tag
     }
 
     /// The first eight hex digits of `id`, lowercased.

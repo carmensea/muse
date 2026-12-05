@@ -57,6 +57,10 @@ final class FolderExportTests {
         #expect(FolderExport.name(for: "co\u{00AD}op", fallback: "x") == "co\u{00AD}op")
         #expect(FolderExport.name(for: "Jam\u{202E}Live", fallback: "x") == "JamLive")
         #expect(FolderExport.name(for: "\u{200D}\u{202E}", fallback: "fallback") == "fallback")
+        #expect(FolderExport.name(for: "Jam\u{061C}Live", fallback: "x") == "JamLive")
+        #expect(FolderExport.name(for: ".\u{200D}Jam", fallback: "x") == "Jam")
+        let kelvin = FolderExport.name(for: String(repeating: "\u{212A}", count: 80), fallback: "x")
+        #expect(kelvin.utf8.count <= FolderExport.maxNameBytes)
     }
 
     @Test func destinationIsJamThenRecording() {
@@ -258,6 +262,16 @@ final class FolderExportTests {
         #expect(try FolderExport.write(FolderExport.plan(for: jam, store: store), to: exportRoot) == 1)
         #expect(exists(bounce))
         #expect(!exists(try audioCopy(plan, take.id)))
+    }
+
+    @Test func missingAudioWithNoEarlierCopyExportsNoAudioName() throws {
+        let jam = try store.createJamSesh(title: "Jam")
+        let take = try saveTake("Take", in: jam, audioBytes: "gone")
+        try FileManager.default.removeItem(at: store.directory(for: take.id).appending(path: "audio.m4a"))
+        let plan = try FolderExport.plan(for: jam, store: store)
+        #expect(try FolderExport.write(plan, to: exportRoot) == 1)
+        let json = try Data(contentsOf: folder(plan, take.id).appending(path: FolderExport.sessionFileName))
+        #expect(try JSONDecoder().decode(RecordingSession.self, from: json).audio == nil)
     }
 
     @Test func missingAudioStillExportsTheMIDI() throws {
