@@ -17,12 +17,10 @@ struct TrimRangeView: View {
     private let hitWidth: CGFloat = 44
     private let height: CGFloat = 60
 
-    /// Where a drag began and where its handle was then.
-    private struct DragStart { var location: CGPoint; var time: TimeInterval }
-    /// One per handle, so dragging both at once works. Matched on the touch's start location, so
-    /// a drag SwiftUI cancelled (no `onEnded`) can't leak into the next one.
-    @State private var startDrag: DragStart?
-    @State private var endDrag: DragStart?
+    /// Where each handle was when its drag began: one per handle, so dragging both at once works.
+    /// Gesture state resets by itself when a drag ends or is cancelled.
+    @GestureState private var startDragOrigin: TimeInterval?
+    @GestureState private var endDragOrigin: TimeInterval?
 
     var body: some View {
         GeometryReader { geo in
@@ -110,17 +108,15 @@ struct TrimRangeView: View {
         .gesture(
             // Global space: the handle moves under the finger, so its own space would drift.
             DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .updating(isStart ? $startDragOrigin : $endDragOrigin) { _, origin, _ in
+                    if origin == nil { origin = time.wrappedValue }
+                }
                 .onChanged { value in
-                    var drag = isStart ? startDrag : endDrag
-                    if drag?.location != value.startLocation {
-                        drag = DragStart(location: value.startLocation, time: time.wrappedValue)
-                        if isStart { startDrag = drag } else { endDrag = drag }
-                    }
-                    let origin = drag?.time ?? time.wrappedValue
+                    // Before the first update lands, the handle hasn't moved yet, so its value is the origin.
+                    let origin = (isStart ? startDragOrigin : endDragOrigin) ?? time.wrappedValue
                     set(isStart, to: origin + Double(value.translation.width / scale.width) * scale.duration)
                 }
                 .onEnded { _ in
-                    if isStart { startDrag = nil } else { endDrag = nil }
                     onSeek(isStart ? start : end)
                 }
         )

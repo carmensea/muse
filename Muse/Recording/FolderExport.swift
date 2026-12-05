@@ -15,7 +15,8 @@ enum FolderExport {
     /// The folder inside Documents that holds every export.
     static let exportsFolderName = "Exports"
     static let sessionFileName = "session.json"
-    /// Longest folder or file name we write; the Files app copes badly with very long names.
+    /// Longest folder name we write; the Files app copes badly with very long names. The audio copy
+    /// adds its extension to its folder's name.
     static let maxNameLength = 80
 
     /// What to save for one jam session. Built on the main actor; safe to send to a background task.
@@ -93,46 +94,92 @@ enum FolderExport {
         return plan.recordings.count
     }
 
-    /// Writes one recording's folder. Only files Muse writes are replaced (session.json and the
-    /// "<folder name>.<ext>" audio copy), so anything the user added in the Files app stays. Audio
-    /// is copied under a hidden temporary name and moved into place once complete.
+    /// Writes one recording's folder. Only the exact files Muse writes are touched (session.json and
+    /// "<folder name>.<audio ext>"), so anything the user added in the Files app stays. The audio
+    /// is copied under a hidden temporary name and swapped in whole; session.json is written after
+    /// it, so a failed audio copy leaves the earlier save as it was.
     static func write(_ recording: Recording, jamFolderName: String, to root: URL) throws {
         let fileManager = FileManager.default
+        let jamFolder = root.appending(path: jamFolderName, directoryHint: .isDirectory)
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        _ = adoptRenamedFolder(named: jamFolderName, in: root)
+        try fileManager.createDirectory(at: jamFolder, withIntermediateDirectories: true)
+        let oldFolderName = adoptRenamedFolder(named: recording.folderName, in: jamFolder)
         let folder = destination(in: root, jamFolderName: jamFolderName, recordingFolderName: recording.folderName)
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        let existing = try fileManager.contentsOfDirectory(atPath: folder.path)
+        // The audio copy Muse wrote under the old title follows the folder's new name.
+        if let oldFolderName {
+            for ext in audioExtensions {
+                guard let old = existingItem(named: "\(oldFolderName).\(ext)", in: folder),
+                      existingItem(named: "\(recording.folderName).\(ext)", in: folder) == nil else { continue }
+                try? fileManager.moveItem(at: old, to: folder.appending(path: "\(recording.folderName).\(ext)"))
+            }
+        }
 
-        // Left over from a save the app was killed in the middle of.
-        for name in existing where name.hasPrefix(".") && name.hasSuffix(partialSuffix) {
-            try? fileManager.removeItem(at: folder.appending(path: name))
+        let audioSourceIsMissing = recording.audioURL.map { !fileManager.fileExists(atPath: $0.path) } ?? false
+        var written: String?
+        if let audioURL = recording.audioURL, !audioSourceIsMissing {
+            let name = audioFileName(for: recording.folderName, source: audioURL)
+            let copy = folder.appending(path: name)
+            let partial = folder.appending(path: ".\(name).\(UUID().uuidString)\(partialSuffix)")
+            do {
+                try fileManager.copyItem(at: audioURL, to: partial)
+                if let existing = existingItem(named: name, in: folder) {
+                    _ = try fileManager.replaceItemAt(existing, withItemAt: partial)
+                    // The file system ignores case, so make the name match exactly (".M4A" → ".m4a").
+                    if existing.lastPathComponent != name { try? fileManager.moveItem(at: existing, to: copy) }
+                } else {
+                    try fileManager.moveItem(at: partial, to: copy)
+                }
+            } catch {
+                try? fileManager.removeItem(at: partial)
+                throw error
+            }
+            written = name
         }
 
         try recording.sessionJSON.write(to: folder.appending(path: sessionFileName), options: .atomic)
 
-        // A take whose audio file went missing still saves its MIDI.
-        var keep: String?
-        if let audioURL = recording.audioURL, fileManager.fileExists(atPath: audioURL.path) {
-            let name = audioFileName(for: recording.folderName, source: audioURL)
-            let partial = folder.appending(path: ".\(name)\(partialSuffix)")
-            try? fileManager.removeItem(at: partial)
-            try fileManager.copyItem(at: audioURL, to: partial)
-            let copy = folder.appending(path: name)
-            if fileManager.fileExists(atPath: copy.path) { try fileManager.removeItem(at: copy) }
-            try fileManager.moveItem(at: partial, to: copy)
-            keep = name
+        // A take whose audio file went missing on this device keeps its earlier exported audio: it may
+        // be the last copy. Otherwise remove copies under another extension, or all of them if a trim
+        // dropped the audio.
+        if !audioSourceIsMissing {
+            for ext in audioExtensions {
+                let name = "\(recording.folderName).\(ext)"
+                guard written?.caseInsensitiveCompare(name) != .orderedSame,
+                      let stale = existingItem(named: name, in: folder) else { continue }
+                try? fileManager.removeItem(at: stale)
+            }
         }
-
-        // Audio from an earlier save that this recording no longer has (a trim dropped it, or the
-        // file type changed).
-        let audioPrefix = recording.folderName + "."
-        for name in existing where name.hasPrefix(audioPrefix) && name != keep
-            && audioExtensions.contains((name as NSString).pathExtension.lowercased()) {
+        // Left over from a save the app was killed in the middle of.
+        for name in (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name.hasPrefix(".") && name.hasSuffix(partialSuffix) {
             try? fileManager.removeItem(at: folder.appending(path: name))
         }
     }
 
+    /// The item in `folder` whose name matches `name` ignoring case, as the iPad's file system does.
+    private static func existingItem(named name: String, in folder: URL) -> URL? {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.first { $0.caseInsensitiveCompare(name) == .orderedSame }.map { folder.appending(path: $0) }
+    }
+
+    /// After a rename, the item's earlier export folder ("Old Title [tag]") is renamed to `name`
+    /// ("New Title [tag]") so the user's files in it come along, instead of leaving a duplicate.
+    /// Returns the old name if it moved one.
+    private static func adoptRenamedFolder(named name: String, in parent: URL) -> String? {
+        guard existingItem(named: name, in: parent) == nil,
+              let open = name.lastIndex(of: "["), name.hasSuffix("]") else { return nil }
+        let tagSuffix = " " + String(name[open...])
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        guard let old = names.first(where: { $0.hasSuffix(tagSuffix) }),
+              (try? FileManager.default.moveItem(at: parent.appending(path: old), to: parent.appending(path: name))) != nil
+        else { return nil }
+        return old
+    }
+
     private static let partialSuffix = ".partial"
-    /// Extensions of audio copies Muse may have written; only these are cleaned up.
+    /// Extensions of audio copies Muse may have written; only these exact names are cleaned up.
     private static let audioExtensions: Set<String> = ["m4a", "caf", "wav", "aac", "aif", "aiff", "mp3"]
 
     // MARK: - Names and paths

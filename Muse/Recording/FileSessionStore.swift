@@ -107,7 +107,11 @@ final class FileSessionStore: SessionStore {
             debugLog("unreadable \(Self.jamSeshesFileName), moving it aside: \(error)")
             let aside = rootURL.appending(path: "jamseshes-unreadable-\(UUID().uuidString).json")
             // Start over only once the old file is safe; otherwise the next save would overwrite it.
-            try FileManager.default.moveItem(at: jamSeshesFile, to: aside)
+            do {
+                try FileManager.default.moveItem(at: jamSeshesFile, to: aside)
+            } catch {
+                try FileManager.default.copyItem(at: jamSeshesFile, to: aside)
+            }
             return []
         }
     }

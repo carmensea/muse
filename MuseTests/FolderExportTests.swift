@@ -216,6 +216,56 @@ final class FolderExportTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder(plan, take.id).path) == [FolderExport.sessionFileName])
     }
 
+    @Test func missingSourceAudioKeepsTheEarlierExportedCopy() throws {
+        let jam = try store.createJamSesh(title: "Jam")
+        let take = try saveTake("Take", in: jam, audioBytes: "precious")
+        let plan = try FolderExport.plan(for: jam, store: store)
+        #expect(try FolderExport.write(plan, to: exportRoot) == 1)
+
+        try FileManager.default.removeItem(at: store.directory(for: take.id).appending(path: "audio.m4a"))
+        #expect(try FolderExport.write(FolderExport.plan(for: jam, store: store), to: exportRoot) == 1)
+        #expect(try String(contentsOf: audioCopy(plan, take.id), encoding: .utf8) == "precious")
+    }
+
+    @Test func userFilesThatLookLikeAudioCopiesAreKept() throws {
+        let jam = try store.createJamSesh(title: "Jam")
+        var take = try saveTake("Take", in: jam, audioBytes: "sound")
+        let plan = try FolderExport.plan(for: jam, store: store)
+        #expect(try FolderExport.write(plan, to: exportRoot) == 1)
+        let folder = try folder(plan, take.id)
+        let bounce = folder.appending(path: "\(folder.lastPathComponent).master.wav")
+        try Data("mine".utf8).write(to: bounce)
+
+        take.audio = nil // Even when the take no longer has audio of its own.
+        try store.save(take)
+        #expect(try FolderExport.write(FolderExport.plan(for: jam, store: store), to: exportRoot) == 1)
+        #expect(exists(bounce))
+        #expect(!exists(try audioCopy(plan, take.id)))
+    }
+
+    @Test func renamingCarriesTheExportFolderAlong() throws {
+        var jam = try store.createJamSesh(title: "Jam")
+        var take = try saveTake("Take", in: jam, audioBytes: "sound")
+        let before = try FolderExport.plan(for: jam, store: store)
+        #expect(try FolderExport.write(before, to: exportRoot) == 1)
+        try Data("mine".utf8).write(to: folder(before, take.id).appending(path: "notes.txt"))
+
+        jam = try store.renameJamSesh(jam, to: "Blues")
+        take.title = "Ballad"
+        try store.save(take)
+        let after = try FolderExport.plan(for: jam, store: store)
+        #expect(try FolderExport.write(after, to: exportRoot) == 1)
+
+        #expect(try FileManager.default.contentsOfDirectory(atPath: exportRoot.path) == [after.jamFolderName])
+        let folder = try folder(after, take.id)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().path)
+            == [folder.lastPathComponent])
+        #expect(exists(folder.appending(path: "notes.txt")))
+        // The audio copy moved to the new name; no copy is left under the old one.
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+            == [FolderExport.sessionFileName, "notes.txt", "\(folder.lastPathComponent).m4a"])
+    }
+
     @Test func missingAudioStillExportsTheMIDI() throws {
         let jam = try store.createJamSesh(title: "Jam")
         let take = try saveTake("Take", in: jam, audioBytes: "gone")
