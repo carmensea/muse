@@ -18,9 +18,14 @@ enum FolderExport {
     /// Longest folder name we write; the Files app copes badly with very long names. The audio copy
     /// adds its extension to its folder's name.
     static let maxNameLength = 80
-    /// iOS allows 255 UTF-8 bytes per name. Capping titles at 120 leaves room for the id tag, the
-    /// audio extension and the hidden temporary copy's name, even for emoji or non-Latin titles.
-    static let maxNameBytes = 120
+    /// iOS allows 255 UTF-8 bytes per name. Capping titles at 180 (measured decomposed) leaves room
+    /// for the id tag, the audio extension and the hidden temporary copy's name.
+    static let maxNameBytes = 180
+    /// Zero-width space, byte order mark, and the bidirectional embeddings, overrides and isolates.
+    private static let hiddenScalars: Set<UInt32> = [0x200B, 0xFEFF, 0x200E, 0x200F]
+        .union(0x202A...0x202E).union(0x2066...0x2069)
+    /// Whitespace, plus joiners with nothing to join at either end.
+    private static let edgeTrim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200C}\u{200D}"))
 
     /// What to save for one jam session. Built on the main actor; safe to send to a background task.
     struct Plan: Sendable, Equatable {
@@ -33,8 +38,9 @@ enum FolderExport {
         var sessionID: UUID
         /// Also the audio copy's file name, so it plays from the Files app under a readable name.
         var folderName: String
-        /// The session as JSON, with its audio file name pointing at the copy saved beside it.
-        var sessionJSON: Data
+        /// The session as the store has it. Written as session.json with its audio file name set to
+        /// the copy actually in the export folder (see `write`).
+        var session: RecordingSession
         /// The recording's audio file on this device, if it has one.
         var audioURL: URL?
     }
@@ -56,21 +62,13 @@ enum FolderExport {
     static func plan(for jamSesh: JamSesh, store: any SessionStore, only sessionIDs: Set<UUID>? = nil) throws -> Plan {
         let sessions = try store.list().filter { $0.jamSeshID == jamSesh.id }
         let names = recordingFolderNames(for: sessions)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
         var recordings: [Recording] = []
         for session in sessions where sessionIDs?.contains(session.id) ?? true {
             let audioURL = try session.audio.map { try store.directory(for: session.id).appending(path: $0.fileName) }
-            let folderName = names[session.id] ?? session.id.uuidString
-            // The exported session.json names the audio copy beside it, not the store's internal file.
-            var exported = session
-            if let audioURL, FileManager.default.fileExists(atPath: audioURL.path) {
-                exported.audio?.fileName = audioFileName(for: folderName, source: audioURL)
-            }
             recordings.append(Recording(sessionID: session.id,
-                                        folderName: folderName,
-                                        sessionJSON: try encoder.encode(exported),
+                                        folderName: names[session.id] ?? session.id.uuidString,
+                                        session: session,
                                         audioURL: audioURL))
         }
         return Plan(jamFolderName: folderName(title: jamSesh.title, id: jamSesh.id, fallback: "Jam Session"),
@@ -143,7 +141,20 @@ enum FolderExport {
             written = name
         }
 
-        try recording.sessionJSON.write(to: folder.appending(path: sessionFileName), options: .atomic)
+        // session.json names the audio file actually beside it: the copy just written, or the earlier
+        // copy kept because the source went missing. With neither, the store's name is left as is.
+        var exported = recording.session
+        if exported.audio != nil {
+            let kept = audioSourceIsMissing
+                ? audioExtensions.sorted().lazy
+                    .compactMap { existingItem(named: "\(recording.folderName).\($0)", in: folder)?.lastPathComponent }
+                    .first
+                : nil
+            if let name = written ?? kept { exported.audio?.fileName = name }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(exported).write(to: folder.appending(path: sessionFileName), options: .atomic)
 
         // A take whose audio file went missing on this device keeps its earlier exported audio: it may
         // be the last copy. Otherwise remove copies under another extension, or all of them if a trim
@@ -186,26 +197,24 @@ enum FolderExport {
     /// A title made safe for a file or folder name: no slashes or colons, no control characters, no
     /// leading dot (which would hide it), trimmed and capped in length. Nothing left uses `fallback`.
     static func name(for title: String, fallback: String) -> String {
-        var name = String(title.unicodeScalars.map { scalar -> Character in
+        var name = String(title.unicodeScalars.compactMap { scalar -> Character? in
             if scalar == "/" || scalar == ":" || scalar == "\\" { return "-" }
-            // Control and invisible format characters (such as right-to-left overrides) become spaces,
-            // except the joiners U+200C and U+200D, which hold emoji and some scripts together.
-            let isJoiner = scalar.value == 0x200C || scalar.value == 0x200D
-            if (CharacterSet.controlCharacters.contains(scalar) && !isJoiner) || CharacterSet.newlines.contains(scalar) {
-                return " "
-            }
+            // Invisible characters that flip text direction or hide in a name are dropped. Other
+            // format characters (joiners, flag tags, soft hyphens) are kept.
+            if hiddenScalars.contains(scalar.value) { return nil }
+            if scalar.properties.generalCategory == .control || CharacterSet.newlines.contains(scalar) { return " " }
             return Character(scalar)
         })
-        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        name = name.trimmingCharacters(in: edgeTrim)
         while name.hasPrefix(".") {
-            name = String(name.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            name = String(name.dropFirst()).trimmingCharacters(in: edgeTrim)
         }
         if name.count > maxNameLength {
             name = String(name.prefix(maxNameLength))
         }
         // Measured decomposed, as the file system may store accents and Hangul split apart.
         while name.decomposedStringWithCanonicalMapping.utf8.count > maxNameBytes { name.removeLast() }
-        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        name = name.trimmingCharacters(in: edgeTrim)
         return name.isEmpty ? fallback : name
     }
 

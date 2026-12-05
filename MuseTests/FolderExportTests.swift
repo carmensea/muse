@@ -48,10 +48,15 @@ final class FolderExportTests {
         // Byte limit for emoji and non-Latin titles, keeping joined emoji whole.
         #expect(FolderExport.name(for: String(repeating: "🧑‍🎤", count: 70), fallback: "x").utf8.count <= FolderExport.maxNameBytes)
         #expect(FolderExport.name(for: String(repeating: "音", count: 70), fallback: "x").utf8.count <= FolderExport.maxNameBytes)
-        #expect(FolderExport.name(for: "🧑‍🎤 Jam", fallback: "x") == "🧑‍🎤 Jam")
-        #expect(FolderExport.name(for: "Jam\u{202E}Live", fallback: "x") == "Jam Live")
         let hangul = FolderExport.name(for: String(repeating: "각", count: 70), fallback: "x")
         #expect(hangul.decomposedStringWithCanonicalMapping.utf8.count <= FolderExport.maxNameBytes)
+        #expect(hangul.count >= 20)
+        #expect(FolderExport.name(for: "🧑‍🎤 Jam", fallback: "x") == "🧑‍🎤 Jam")
+        let scotland = "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} Gig"
+        #expect(FolderExport.name(for: scotland, fallback: "x") == scotland)
+        #expect(FolderExport.name(for: "co\u{00AD}op", fallback: "x") == "co\u{00AD}op")
+        #expect(FolderExport.name(for: "Jam\u{202E}Live", fallback: "x") == "JamLive")
+        #expect(FolderExport.name(for: "\u{200D}\u{202E}", fallback: "fallback") == "fallback")
     }
 
     @Test func destinationIsJamThenRecording() {
@@ -233,6 +238,10 @@ final class FolderExportTests {
         try FileManager.default.removeItem(at: store.directory(for: take.id).appending(path: "audio.m4a"))
         #expect(try FolderExport.write(FolderExport.plan(for: jam, store: store), to: exportRoot) == 1)
         #expect(try String(contentsOf: audioCopy(plan, take.id), encoding: .utf8) == "precious")
+        // session.json still points at that kept copy.
+        let json = try Data(contentsOf: folder(plan, take.id).appending(path: FolderExport.sessionFileName))
+        let decoded = try JSONDecoder().decode(RecordingSession.self, from: json)
+        #expect(decoded.audio?.fileName == (try audioCopy(plan, take.id)).lastPathComponent)
     }
 
     @Test func userFilesThatLookLikeAudioCopiesAreKept() throws {
