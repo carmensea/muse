@@ -16,6 +16,7 @@ struct LiveView: View {
     @AppStorage("inputMode") private var inputMode: InputMode = .midi
     @State private var showSessions = false
     @State private var isChoosingJamSession = false
+    @State private var showAcknowledgements = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -79,6 +80,9 @@ struct LiveView: View {
             .sheet(isPresented: $isChoosingJamSession) {
                 JamSessionStartSheet(store: store, recording: recording)
             }
+            .sheet(isPresented: $showAcknowledgements) {
+                AcknowledgementsView()
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -121,6 +125,11 @@ struct LiveView: View {
                     Menu {
                         Picker("Octave Naming", selection: $convention) {
                             ForEach(OctaveConvention.allCases) { Text($0.label).tag($0) }
+                        }
+                        Button {
+                            showAcknowledgements = true
+                        } label: {
+                            Label("Acknowledgements", systemImage: "info.circle")
                         }
                     } label: {
                         Label("Settings", systemImage: "ellipsis.circle")
