@@ -17,6 +17,8 @@ struct JamSeshView: View {
     /// Per-take Save to Files state, for this run of the app only.
     @State private var exportStates: [UUID: ExportState] = [:]
     @State private var isSavingAll = false
+    /// One save at a time: two saves writing the same folders at once would trip over each other.
+    private var isExporting: Bool { isSavingAll || exportStates.values.contains(.saving) }
     @State private var exportAlertTitle = ""
     @State private var exportMessage: String?
 
@@ -42,7 +44,7 @@ struct JamSeshView: View {
                 }
                 .contextMenu {
                     Button("Save to Files", systemImage: "square.and.arrow.down") { export(only: session) }
-                        .disabled(exportStates[session.id] == .saving)
+                        .disabled(isExporting)
                     MoveToJamSeshMenu(session: session, jamSeshes: jamSeshes) { move(session, to: $0) }
                 }
                 // Any swipe action turns off the one `onDelete` adds, so Delete is spelled out here.
@@ -78,7 +80,7 @@ struct JamSeshView: View {
                             .labelStyle(.titleAndIcon)
                     }
                 }
-                .disabled(sessions.isEmpty || isSavingAll)
+                .disabled(sessions.isEmpty || isExporting)
                 Button {
                     titleDraft = jamSesh.title
                     isRenaming = true
@@ -119,12 +121,13 @@ struct JamSeshView: View {
             }
             // Borderless, so tapping it doesn't also open the recording.
             .buttonStyle(.borderless)
-            .disabled(isSavingAll)
+            .disabled(isExporting)
         }
     }
 
     /// Saves one take, or with nil every take in this jam session, to On My iPad › Muse › Exports.
     private func export(only session: RecordingSession?) {
+        guard !isExporting else { return }
         let plan: FolderExport.Plan
         do {
             plan = try FolderExport.plan(for: jamSesh, store: store, only: session.map { Set([$0.id]) })
@@ -171,6 +174,7 @@ struct JamSeshView: View {
         do {
             jamSesh = try store.renameJamSesh(jamSesh, to: title)
             recording.jamSeshRenamed(jamSesh)
+            reload() // So Move to… lists the new title.
         } catch {
             errorMessage = error.localizedDescription
         }

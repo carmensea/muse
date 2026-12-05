@@ -81,6 +81,20 @@ final class JamSeshStoreTests {
         #expect(try store.load(id: take.id).jamSeshID == nil)
     }
 
+    @Test func unreadableJamSeshFileIsMovedAsideNotFatal() throws {
+        let loose = session(title: "Still Here")
+        try store.save(loose)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("[{\"id\": tru".utf8).write(to: root.appending(path: FileSessionStore.jamSeshesFileName))
+
+        #expect(try store.listJamSeshes().isEmpty)
+        #expect(try store.list().map(\.id) == [loose.id])
+        let created = try store.createJamSesh(title: "Fresh")
+        #expect(try FileSessionStore(rootURL: root).listJamSeshes() == [created])
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        #expect(files.contains { $0.hasPrefix("jamseshes-unreadable-") })
+    }
+
     @Test func jamSeshFileDoesNotShowUpAsASession() throws {
         try store.createJamSesh(title: "Jam")
         let take = session(title: "Take")

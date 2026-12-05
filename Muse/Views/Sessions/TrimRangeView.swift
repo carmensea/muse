@@ -17,8 +17,9 @@ struct TrimRangeView: View {
     private let hitWidth: CGFloat = 44
     private let height: CGFloat = 60
 
-    /// Value of the handle being dragged when the drag began.
-    @State private var dragOrigin: TimeInterval?
+    /// Where each handle was when its drag began. Separate, so dragging both at once works.
+    @State private var startDragOrigin: TimeInterval?
+    @State private var endDragOrigin: TimeInterval?
 
     var body: some View {
         GeometryReader { geo in
@@ -107,12 +108,12 @@ struct TrimRangeView: View {
             // Global space: the handle moves under the finger, so its own space would drift.
             DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { value in
-                    let origin = dragOrigin ?? time.wrappedValue
-                    dragOrigin = origin
+                    let origin = (isStart ? startDragOrigin : endDragOrigin) ?? time.wrappedValue
+                    if isStart { startDragOrigin = origin } else { endDragOrigin = origin }
                     set(isStart, to: origin + Double(value.translation.width / scale.width) * scale.duration)
                 }
                 .onEnded { _ in
-                    dragOrigin = nil
+                    if isStart { startDragOrigin = nil } else { endDragOrigin = nil }
                     onSeek(isStart ? start : end)
                 }
         )

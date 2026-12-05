@@ -96,9 +96,19 @@ final class FileSessionStore: SessionStore {
         rootURL.appending(path: Self.jamSeshesFileName)
     }
 
+    /// The saved jam seshes. A file that can't be decoded (cut short, or from a newer version) is
+    /// moved aside and treated as empty, so its recordings still show, loose, and new jam seshes work.
     private func readJamSeshes() throws -> [JamSesh] {
         guard FileManager.default.fileExists(atPath: jamSeshesFile.path) else { return [] }
-        return try JSONDecoder().decode([JamSesh].self, from: Data(contentsOf: jamSeshesFile))
+        let data = try Data(contentsOf: jamSeshesFile)
+        do {
+            return try JSONDecoder().decode([JamSesh].self, from: data)
+        } catch {
+            debugLog("unreadable \(Self.jamSeshesFileName), moving it aside: \(error)")
+            let aside = rootURL.appending(path: "jamseshes-unreadable-\(UUID().uuidString).json")
+            try? FileManager.default.moveItem(at: jamSeshesFile, to: aside)
+            return []
+        }
     }
 
     private func writeJamSeshes(_ jamSeshes: [JamSesh]) throws {

@@ -79,18 +79,21 @@ enum SessionTrimmer {
         var events: [RecordedMIDIEvent] = []
         var openedAtStart = false
 
+        /// Strikes again at time 0 whatever was sounding at the cut, so it carries into the copy.
+        func restrikeHeld() {
+            for pedal in pedals.sorted(by: { ($0.source, $0.channel) < ($1.source, $1.channel) }) {
+                events.append(RecordedMIDIEvent(time: 0, sourceID: pedal.source, channel: pedal.channel,
+                                                message: .controlChange(controller: MIDIController.sustain, value: 127)))
+            }
+            for (key, velocity) in held.sorted(by: { $0.key.note < $1.key.note }) {
+                events.append(RecordedMIDIEvent(time: 0, sourceID: key.source, channel: key.channel,
+                                                message: .noteOn(note: key.note, velocity: velocity)))
+            }
+        }
         for event in session.midiEvents.sorted(by: { $0.time < $1.time }) where event.time <= end {
             if event.time >= start, !openedAtStart {
-                // Carry what was sounding at the cut into the copy.
                 openedAtStart = true
-                for pedal in pedals.sorted(by: { ($0.source, $0.channel) < ($1.source, $1.channel) }) {
-                    events.append(RecordedMIDIEvent(time: 0, sourceID: pedal.source, channel: pedal.channel,
-                                                    message: .controlChange(controller: MIDIController.sustain, value: 127)))
-                }
-                for (key, velocity) in held.sorted(by: { $0.key.note < $1.key.note }) {
-                    events.append(RecordedMIDIEvent(time: 0, sourceID: key.source, channel: key.channel,
-                                                    message: .noteOn(note: key.note, velocity: velocity)))
-                }
+                restrikeHeld()
             }
             switch event.message {
             case let .noteOn(note, velocity):
@@ -109,6 +112,8 @@ enum SessionTrimmer {
                 events.append(copy)
             }
         }
+        // Nothing happened inside the cut, so what was held through it was never struck again.
+        if !openedAtStart { restrikeHeld() }
         let length = end - start
         for key in held.keys.sorted(by: { $0.note < $1.note }) {
             events.append(RecordedMIDIEvent(time: length, sourceID: key.source, channel: key.channel,

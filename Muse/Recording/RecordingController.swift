@@ -87,6 +87,8 @@ final class RecordingController: MIDIInputHandler {
     /// Stops filing new takes in a jam sesh that was just deleted.
     func jamSeshDeleted(id: UUID) {
         if jamSesh?.id == id { jamSesh = nil }
+        // A take in progress can't be deleted with its jam sesh, so it is kept as a loose recording.
+        if takeJamSeshID == id { takeJamSeshID = nil }
     }
 
     func stop() async {

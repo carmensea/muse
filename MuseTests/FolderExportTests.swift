@@ -55,17 +55,29 @@ final class FolderExportTests {
         #expect(FolderExport.audioFileName(for: "Take 1", source: URL(filePath: "/x/audio")) == "Take 1.m4a")
     }
 
-    @Test func sameTitlesGetNumberedInRecordingOrder() {
+    @Test func sameTitlesGetTaggedWithTheirOwnID() {
         let first = RecordingSession(title: "Dec 5, 3:41 PM", startedAt: Date(timeIntervalSince1970: 100), duration: 1, midiEvents: [])
         let second = RecordingSession(title: "Dec 5, 3:41 PM", startedAt: Date(timeIntervalSince1970: 130), duration: 1, midiEvents: [])
         let third = RecordingSession(title: "dec 5, 3:41 pm", startedAt: Date(timeIntervalSince1970: 150), duration: 1, midiEvents: [])
         let other = RecordingSession(title: "Other", startedAt: Date(timeIntervalSince1970: 120), duration: 1, midiEvents: [])
-        // Input order doesn't matter, only when they were recorded.
         let names = FolderExport.recordingFolderNames(for: [third, other, second, first])
-        #expect(names[first.id] == "Dec 5, 3-41 PM")
-        #expect(names[second.id] == "Dec 5, 3-41 PM (2)")
-        #expect(names[third.id] == "dec 5, 3-41 pm (3)")
+        #expect(names[first.id] == "Dec 5, 3-41 PM [\(FolderExport.shortTag(first.id))]")
+        #expect(names[second.id] == "Dec 5, 3-41 PM [\(FolderExport.shortTag(second.id))]")
+        #expect(names[third.id] == "dec 5, 3-41 pm [\(FolderExport.shortTag(third.id))]")
         #expect(names[other.id] == "Other")
+        #expect(Set(names.values.map { $0.lowercased() }).count == 4)
+    }
+
+    @Test func aTagDoesNotDependOnTheOtherRecordings() {
+        let a = RecordingSession(title: "Same", startedAt: Date(timeIntervalSince1970: 100), duration: 1, midiEvents: [])
+        var b = RecordingSession(title: "Same", startedAt: Date(timeIntervalSince1970: 200), duration: 1, midiEvents: [])
+        let c = RecordingSession(title: "Same", startedAt: Date(timeIntervalSince1970: 300), duration: 1, midiEvents: [])
+        let before = FolderExport.recordingFolderNames(for: [a, b, c])
+        // A trim in place moves b's start past c's; deleting a takes it out of the list.
+        b.startedAt = Date(timeIntervalSince1970: 400)
+        let after = FolderExport.recordingFolderNames(for: [b, c])
+        #expect(after[b.id] == before[b.id])
+        #expect(after[c.id] == before[c.id])
     }
 
     // MARK: - Planning
@@ -93,8 +105,19 @@ final class FolderExportTests {
 
         let plan = try FolderExport.plan(for: jam, store: store, only: [second.id])
         #expect(plan.recordings.map(\.sessionID) == [second.id])
-        // Numbered against the whole jam session, so it matches a Save All.
-        #expect(plan.recordings.first?.folderName == "Same (2)")
+        // Named against the whole jam session, so it matches a Save All.
+        #expect(plan.recordings.first?.folderName == "Same [\(FolderExport.shortTag(second.id))]")
+    }
+
+    @Test func jamSessionsWithTheSameTitleGetSeparateFolders() throws {
+        let morning = try store.createJamSesh(title: "Dec 5, 2026")
+        let evening = try store.createJamSesh(title: "Dec 5, 2026")
+        let solo = try store.createJamSesh(title: "Solo")
+        let morningFolder = try FolderExport.plan(for: morning, store: store).jamFolderName
+        let eveningFolder = try FolderExport.plan(for: evening, store: store).jamFolderName
+        #expect(morningFolder != eveningFolder)
+        #expect(morningFolder == "Dec 5, 2026 [\(FolderExport.shortTag(morning.id))]")
+        #expect(try FolderExport.plan(for: solo, store: store).jamFolderName == "Solo")
     }
 
     // MARK: - Writing
@@ -144,6 +167,22 @@ final class FolderExportTests {
         #expect(contents == ["Chosen"])
         #expect(exists(jamFolder.appending(path: "Chosen/session.json")))
         #expect(exists(jamFolder.appending(path: "Chosen/Chosen.m4a")))
+    }
+
+    @Test func savingAgainRemovesAudioTheRecordingNoLongerHas() throws {
+        let jam = try store.createJamSesh(title: "Jam")
+        var take = try saveTake("Take", in: jam, audioBytes: "old")
+        #expect(try FolderExport.write(FolderExport.plan(for: jam, store: store), to: exportRoot) == 1)
+        #expect(exists(exportRoot.appending(path: "Jam/Take/Take.m4a")))
+
+        // A trim that falls outside the audio drops the track.
+        take.audio = nil
+        try store.save(take)
+        #expect(try FolderExport.write(FolderExport.plan(for: jam, store: store), to: exportRoot) == 1)
+        #expect(exists(exportRoot.appending(path: "Jam/Take/session.json")))
+        #expect(!exists(exportRoot.appending(path: "Jam/Take/Take.m4a")))
+        // No half-written folders left next to it.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: exportRoot.appending(path: "Jam").path) == ["Take"])
     }
 
     @Test func missingAudioStillExportsTheMIDI() throws {
