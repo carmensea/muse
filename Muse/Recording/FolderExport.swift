@@ -33,7 +33,7 @@ enum FolderExport {
         var sessionID: UUID
         /// Also the audio copy's file name, so it plays from the Files app under a readable name.
         var folderName: String
-        /// The session encoded the same way the store writes it.
+        /// The session as JSON, with its audio file name pointing at the copy saved beside it.
         var sessionJSON: Data
         /// The recording's audio file on this device, if it has one.
         var audioURL: URL?
@@ -65,7 +65,9 @@ enum FolderExport {
             let folderName = names[session.id] ?? session.id.uuidString
             // The exported session.json names the audio copy beside it, not the store's internal file.
             var exported = session
-            if let audioURL { exported.audio?.fileName = audioFileName(for: folderName, source: audioURL) }
+            if let audioURL, FileManager.default.fileExists(atPath: audioURL.path) {
+                exported.audio?.fileName = audioFileName(for: folderName, source: audioURL)
+            }
             recordings.append(Recording(sessionID: session.id,
                                         folderName: folderName,
                                         sessionJSON: try encoder.encode(exported),
@@ -186,8 +188,12 @@ enum FolderExport {
     static func name(for title: String, fallback: String) -> String {
         var name = String(title.unicodeScalars.map { scalar -> Character in
             if scalar == "/" || scalar == ":" || scalar == "\\" { return "-" }
-            // Only true control characters; joiners (U+200C, U+200D) hold emoji and some scripts together.
-            if scalar.properties.generalCategory == .control || CharacterSet.newlines.contains(scalar) { return " " }
+            // Control and invisible format characters (such as right-to-left overrides) become spaces,
+            // except the joiners U+200C and U+200D, which hold emoji and some scripts together.
+            let isJoiner = scalar.value == 0x200C || scalar.value == 0x200D
+            if (CharacterSet.controlCharacters.contains(scalar) && !isJoiner) || CharacterSet.newlines.contains(scalar) {
+                return " "
+            }
             return Character(scalar)
         })
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -197,7 +203,8 @@ enum FolderExport {
         if name.count > maxNameLength {
             name = String(name.prefix(maxNameLength))
         }
-        while name.utf8.count > maxNameBytes { name.removeLast() }
+        // Measured decomposed, as the file system may store accents and Hangul split apart.
+        while name.decomposedStringWithCanonicalMapping.utf8.count > maxNameBytes { name.removeLast() }
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? fallback : name
     }

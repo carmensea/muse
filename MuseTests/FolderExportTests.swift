@@ -49,6 +49,9 @@ final class FolderExportTests {
         #expect(FolderExport.name(for: String(repeating: "🧑‍🎤", count: 70), fallback: "x").utf8.count <= FolderExport.maxNameBytes)
         #expect(FolderExport.name(for: String(repeating: "音", count: 70), fallback: "x").utf8.count <= FolderExport.maxNameBytes)
         #expect(FolderExport.name(for: "🧑‍🎤 Jam", fallback: "x") == "🧑‍🎤 Jam")
+        #expect(FolderExport.name(for: "Jam\u{202E}Live", fallback: "x") == "Jam Live")
+        let hangul = FolderExport.name(for: String(repeating: "각", count: 70), fallback: "x")
+        #expect(hangul.decomposedStringWithCanonicalMapping.utf8.count <= FolderExport.maxNameBytes)
     }
 
     @Test func destinationIsJamThenRecording() {
