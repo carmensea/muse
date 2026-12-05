@@ -15,9 +15,7 @@ struct LiveView: View {
     @AppStorage("showSimulator") private var showSimulator = false
     @AppStorage("inputMode") private var inputMode: InputMode = .midi
     @State private var showSessions = false
-    @State private var isNamingJamSesh = false
-    @State private var jamSeshTitle = ""
-    @State private var jamSeshError: String?
+    @State private var isChoosingJamSession = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -77,15 +75,10 @@ struct LiveView: View {
             .fullScreenCover(isPresented: $showSessions) {
                 SessionListView(store: store, playback: playback, recording: recording)
             }
-            .newJamSeshPrompt(isPresented: $isNamingJamSesh, title: $jamSeshTitle) { title in
-                do {
-                    // New takes go into it until the banner's Leave button.
-                    recording.jamSesh = try store.createJamSesh(title: title)
-                } catch {
-                    jamSeshError = error.localizedDescription
-                }
+            // New or Continue. Takes go into the chosen jam session until the banner's End.
+            .sheet(isPresented: $isChoosingJamSession) {
+                JamSessionStartSheet(store: store, recording: recording)
             }
-            .errorAlert("Couldn't Create Jam Sesh", message: $jamSeshError)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -103,11 +96,12 @@ struct LiveView: View {
                     SustainIndicator(isDown: live.notes.isSustainPedalDown)
                     MicrophoneToggle()
                     Button {
-                        jamSeshTitle = ""
-                        isNamingJamSesh = true
+                        isChoosingJamSession = true
                     } label: {
-                        Label("New Jam Sesh", systemImage: "folder.badge.plus")
+                        Label("Jam Session", systemImage: "folder.badge.plus")
+                            .labelStyle(.titleAndIcon)
                     }
+                    .buttonStyle(.bordered)
                     .disabled(recording.isRecording)
                     Button {
                         showSessions = true

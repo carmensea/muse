@@ -21,8 +21,17 @@ final class JamSeshStoreTests {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         let jamSesh = JamSesh(title: "   ", createdAt: date)
         #expect(jamSesh.title == JamSesh.defaultTitle(for: date))
-        #expect(jamSesh.title.hasPrefix("Jam Sesh"))
         #expect(JamSesh(title: "  Blues in F ").title == "Blues in F")
+    }
+
+    @Test func defaultTitleIsTheDate() throws {
+        // 2023-11-14 22:13:20 UTC
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        #expect(JamSesh.defaultTitle(for: date, locale: Locale(identifier: "en_US"), timeZone: utc) == "Nov 14, 2023")
+        // Same day, any time of day: no clock time in the title.
+        let morning = Date(timeIntervalSince1970: 1_699_920_000) // 2023-11-14 00:00 UTC
+        #expect(JamSesh.defaultTitle(for: morning, locale: Locale(identifier: "en_US"), timeZone: utc) == "Nov 14, 2023")
     }
 
     @Test func createRenameDeletePersist() throws {
