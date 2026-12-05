@@ -18,6 +18,9 @@ enum FolderExport {
     /// Longest folder name we write; the Files app copes badly with very long names. The audio copy
     /// adds its extension to its folder's name.
     static let maxNameLength = 80
+    /// iOS allows 255 UTF-8 bytes per name. Capping titles at 120 leaves room for the id tag, the
+    /// audio extension and the hidden temporary copy's name, even for emoji or non-Latin titles.
+    static let maxNameBytes = 120
 
     /// What to save for one jam session. Built on the main actor; safe to send to a background task.
     struct Plan: Sendable, Equatable {
@@ -59,9 +62,13 @@ enum FolderExport {
         var recordings: [Recording] = []
         for session in sessions where sessionIDs?.contains(session.id) ?? true {
             let audioURL = try session.audio.map { try store.directory(for: session.id).appending(path: $0.fileName) }
+            let folderName = names[session.id] ?? session.id.uuidString
+            // The exported session.json names the audio copy beside it, not the store's internal file.
+            var exported = session
+            if let audioURL { exported.audio?.fileName = audioFileName(for: folderName, source: audioURL) }
             recordings.append(Recording(sessionID: session.id,
-                                        folderName: names[session.id] ?? session.id.uuidString,
-                                        sessionJSON: try encoder.encode(session),
+                                        folderName: folderName,
+                                        sessionJSON: try encoder.encode(exported),
                                         audioURL: audioURL))
         }
         return Plan(jamFolderName: folderName(title: jamSesh.title, id: jamSesh.id, fallback: "Jam Session"),
@@ -179,7 +186,8 @@ enum FolderExport {
     static func name(for title: String, fallback: String) -> String {
         var name = String(title.unicodeScalars.map { scalar -> Character in
             if scalar == "/" || scalar == ":" || scalar == "\\" { return "-" }
-            if CharacterSet.controlCharacters.contains(scalar) || CharacterSet.newlines.contains(scalar) { return " " }
+            // Only true control characters; joiners (U+200C, U+200D) hold emoji and some scripts together.
+            if scalar.properties.generalCategory == .control || CharacterSet.newlines.contains(scalar) { return " " }
             return Character(scalar)
         })
         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -187,8 +195,10 @@ enum FolderExport {
             name = String(name.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         if name.count > maxNameLength {
-            name = String(name.prefix(maxNameLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+            name = String(name.prefix(maxNameLength))
         }
+        while name.utf8.count > maxNameBytes { name.removeLast() }
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? fallback : name
     }
 

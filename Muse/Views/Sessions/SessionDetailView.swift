@@ -17,6 +17,8 @@ struct SessionDetailView: View {
     @State private var trimEnd: TimeInterval = 0
     @State private var trimMessage: String?
     @State private var isSavingTrim = false
+    /// False once the user has left this screen, so a save finishing late doesn't take over playback.
+    @State private var isOnScreen = false
     @State private var isConfirmingReplace = false
     /// A brief "Saved" banner after a trim is saved.
     @State private var savedMessage: String?
@@ -99,7 +101,11 @@ struct SessionDetailView: View {
             do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
             savedMessage = nil
         }
-        .onDisappear { playback.stop() }
+        .onAppear { isOnScreen = true }
+        .onDisappear {
+            isOnScreen = false
+            playback.stop()
+        }
     }
 
     /// Puts `loaded` on screen ready to play from the start, with the trim range reset to all of it.
@@ -183,6 +189,8 @@ struct SessionDetailView: View {
         defer { isSavingTrim = false }
         do {
             let saved = try await SessionTrimmer.save(session, from: trimStart, to: trimEnd, as: mode, in: store)
+            // The save is done either way; only show it if this screen still owns the player.
+            guard isOnScreen, playback.session?.id == session.id else { return }
             try show(saved)
             isTrimming = false
             trimMessage = nil

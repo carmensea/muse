@@ -45,6 +45,10 @@ final class FolderExportTests {
         #expect(FolderExport.name(for: "   ", fallback: "fallback") == "fallback")
         #expect(FolderExport.name(for: ".", fallback: "fallback") == "fallback")
         #expect(FolderExport.name(for: String(repeating: "a", count: 200), fallback: "x").count == FolderExport.maxNameLength)
+        // Byte limit for emoji and non-Latin titles, keeping joined emoji whole.
+        #expect(FolderExport.name(for: String(repeating: "🧑‍🎤", count: 70), fallback: "x").utf8.count <= FolderExport.maxNameBytes)
+        #expect(FolderExport.name(for: String(repeating: "音", count: 70), fallback: "x").utf8.count <= FolderExport.maxNameBytes)
+        #expect(FolderExport.name(for: "🧑‍🎤 Jam", fallback: "x") == "🧑‍🎤 Jam")
     }
 
     @Test func destinationIsJamThenRecording() {
@@ -152,6 +156,7 @@ final class FolderExportTests {
         let decoded = try JSONDecoder().decode(RecordingSession.self, from: json)
         #expect(decoded.id == take.id)
         #expect(decoded.jamSeshID == jam.id)
+        #expect(decoded.audio?.fileName == (try audioCopy(plan, take.id)).lastPathComponent)
         #expect(try String(contentsOf: audioCopy(plan, take.id), encoding: .utf8) == "sound")
     }
 
