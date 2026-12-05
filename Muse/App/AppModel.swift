@@ -33,9 +33,7 @@ final class AppModel {
         recording = RecordingController(store: store) {
             UserDefaults.standard.bool(forKey: AudioRecordingManager.isEnabledKey) ? audio : nil
         }
-        playback = PlaybackController(midi: midi) {
-            Bundle.main.url(forResource: "GeneralUser-GS", withExtension: "sf2").flatMap { SamplerOutput(soundBank: $0) }
-        }
+        playback = PlaybackController(midi: midi) { SamplerOutput.bundledPiano() }
         handlers = [live, recording]
         debugLog("AppModel init done")
         var seenSources: Set<MIDIUniqueID> = []

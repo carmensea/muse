@@ -40,13 +40,14 @@ MuseTests/    Swift Testing: parser, note names, note state, CoreMIDI round trip
   Playback/   PlaybackClock (host-time anchored position), MIDIPlaybackScheduler + MIDICleanup
               (pure), MIDIOutput (CoreMIDIOutput → piano, SamplerOutput → bundled SoundFont),
               PlaybackController (play/pause/stop/seek, audio + MIDI from one clock)
-  Resources/  GeneralUser-GS.sf2 (the iPad piano sound) and its license
+  Resources/  YDP-GrandPiano.sf2 (the iPad piano sound, when present), GeneralUser-GS.sf2
+              (fallback) and their licenses
   Views/Sessions/  RecordingControls, SessionListView, SessionDetailView, PlaybackBar
 ```
 
 **Playback.** One `PlaybackClock` anchors session time to host time, so position never drifts. MIDI events are sent to CoreMIDI with future host timestamps (CoreMIDI does the precise timing) or to the sampler when due. Audio starts from `AudioTrack.startOffset` with `AVAudioPlayer`, scheduled with `play(atTime:)` when the offset is still ahead. Every pause, stop, seek, mute, interruption and device loss first sends Note Offs for everything sounding and pedal-up on every channel used. Playback only happens inside the session screen, which is modal, so it can't be recorded back. If the connected piano echoes incoming MIDI, switch its MIDI Thru off.
 
-The built-in piano is **GeneralUser GS** by S. Christian Collins, bundled under its own license (see `Muse/Resources/GeneralUser-GS-LICENSE.txt`).
+The built-in piano is the FreePats **YDP Grand Piano** (Yamaha Disklavier Pro samples by Zenph Studios), CC BY 3.0, which requires credit; see `Muse/Resources/YDP-GrandPiano-LICENSE.txt` for the attribution text. Its SoundFont is 113 MiB, over GitHub's 100 MiB file limit, so it is not committed: download it from <https://freepats.zenvoid.org/Piano/YDP-GrandPiano/YDP-GrandPiano-SF2-20160804.tar.bz2> and save the `.sf2` inside as `Muse/Resources/YDP-GrandPiano.sf2`. Without it, `SamplerOutput.bundledPiano()` falls back to **GeneralUser GS** by S. Christian Collins, bundled under its own license (see `Muse/Resources/GeneralUser-GS-LICENSE.txt`).
 
 **Timing.** One clock, Mach host time. Every MIDI event and the first captured audio buffer are stamped with it, and a `SessionTimeline` fixed at Record converts both to seconds from the same instant. Stored data uses those seconds, never raw ticks. The audio offset subtracts the input latency reported by `AVAudioSession`; this has not yet been calibrated against hardware (see `AudioTimingMath`).
 
