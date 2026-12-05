@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The journal: jam sesh folders, then every loose session, newest first. Present it as a sheet;
+/// The journal: jam session folders, then every loose session, newest first. Present it as a sheet;
 /// it brings its own stack.
 struct SessionListView: View {
     let store: any SessionStore
@@ -44,7 +44,7 @@ struct SessionListView: View {
                                            description: Text(errorMessage))
                 } else if sessions.isEmpty && jamSeshes.isEmpty {
                     ContentUnavailableView("No Sessions Yet", systemImage: "pianokeys",
-                                           description: Text("Tap Record and play something, or start a New Jam Sesh."))
+                                           description: Text("Tap Record and play something, or start a Jam Session."))
                 }
             }
             .navigationTitle("Sessions")
@@ -55,10 +55,10 @@ struct SessionListView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
-                        titleDraft = ""
+                        titleDraft = JamSesh.defaultTitle(for: .now)
                         isNamingNewJamSesh = true
                     } label: {
-                        Label("New Jam Sesh", systemImage: "folder.badge.plus")
+                        Label("New Jam Session", systemImage: "folder.badge.plus")
                             .labelStyle(.titleAndIcon)
                     }
                 }
@@ -70,7 +70,7 @@ struct SessionListView: View {
             .renameJamSeshPrompt(isPresented: $isRenaming, title: $titleDraft) { title in
                 if let renameTarget { rename(renameTarget, to: title) }
             }
-            .confirmationDialog("Delete Jam Sesh?",
+            .confirmationDialog("Delete Jam Session?",
                                 isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                                 titleVisibility: .visible, presenting: pendingDelete) { jamSesh in
                 Button(deleteLabel(for: jamSesh), role: .destructive) { deleteJamSesh(jamSesh) }
@@ -81,10 +81,10 @@ struct SessionListView: View {
         }
     }
 
-    /// Jam sesh folders, above the loose recordings.
+    /// Jam session folders, above the loose recordings.
     @ViewBuilder private var jamSeshSection: some View {
         if !jamSeshes.isEmpty {
-            Section("Jam Seshes") {
+            Section("Jam Sessions") {
                 ForEach(jamSeshes) { jamSesh in
                     NavigationLink(value: jamSesh) {
                         JamSeshRow(jamSesh: jamSesh, recordingCount: recordingCount(in: jamSesh),
@@ -118,9 +118,9 @@ struct SessionListView: View {
 
     private func deleteLabel(for jamSesh: JamSesh) -> String {
         switch recordingCount(in: jamSesh) {
-        case 0: "Delete Jam Sesh"
-        case 1: "Delete Jam Sesh and 1 Recording"
-        case let count: "Delete Jam Sesh and \(count) Recordings"
+        case 0: "Delete Jam Session"
+        case 1: "Delete Jam Session and 1 Recording"
+        case let count: "Delete Jam Session and \(count) Recordings"
         }
     }
 
@@ -134,7 +134,7 @@ struct SessionListView: View {
         }
     }
 
-    /// New takes go into the new jam sesh from now on.
+    /// New takes go into the new jam session from now on.
     private func createJamSesh(title: String) {
         do {
             recording.jamSesh = try store.createJamSesh(title: title)
