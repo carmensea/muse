@@ -27,23 +27,57 @@ final class CoreMIDIOutput: MIDIOutput {
     }
 }
 
-/// The iPad's own piano: an `AVAudioUnitSampler` loaded with the bundled SoundFont.
+/// The iPad's own piano: an `AVAudioUnitSampler` loaded with a bundled SoundFont.
 @MainActor
 final class SamplerOutput: MIDIOutput {
+    /// A SoundFont in the app bundle and which preset in it is the piano.
+    struct SoundBank {
+        let resource: String
+        /// SoundFont preset number (GM program 1, Acoustic Grand Piano, is 0).
+        let program: UInt8
+        /// SoundFont bank number. The sampler addresses SoundFont melodic banks as
+        /// MSB `kAUSampler_DefaultMelodicBankMSB` with the bank number in the LSB.
+        let bank: UInt8
+    }
+
+    /// Tried in order; the first that is bundled and loads wins.
+    static let pianos: [SoundBank] = [
+        // FreePats YDP Grand Piano (Yamaha Disklavier Pro, 5 velocity layers), CC BY 3.0:
+        // see YDP-GrandPiano-LICENSE.txt. Its only preset is "Grand Piano", bank 0 program 0.
+        SoundBank(resource: "YDP-GrandPiano", program: 0, bank: 0),
+        // General MIDI fallback; preset 0:0 is its Grand Piano.
+        SoundBank(resource: "GeneralUser-GS", program: 0, bank: 0),
+    ]
+
+    /// The best bundled piano that loads, or nil if none does.
+    static func bundledPiano(in bundle: Bundle = .main) -> SamplerOutput? {
+        for bank in pianos {
+            guard let url = bundle.url(forResource: bank.resource, withExtension: "sf2") else {
+                debugLog("sampler: \(bank.resource).sf2 not bundled")
+                continue
+            }
+            if let output = SamplerOutput(soundBank: url, program: bank.program, bank: bank.bank) {
+                debugLog("sampler: loaded \(bank.resource).sf2")
+                return output
+            }
+        }
+        return nil
+    }
+
     let lookahead: TimeInterval = 0
     private let engine = AVAudioEngine()
     private let sampler = AVAudioUnitSampler()
 
-    init?(soundBank url: URL) {
+    init?(soundBank url: URL, program: UInt8 = 0, bank: UInt8 = 0) {
         engine.attach(sampler)
         engine.connect(sampler, to: engine.mainMixerNode, format: nil)
         do {
             try sampler.loadSoundBankInstrument(
-                at: url, program: 0,
-                bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB), bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+                at: url, program: program,
+                bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB), bankLSB: bank)
             try engine.start()
         } catch {
-            debugLog("sampler failed: \(error)")
+            debugLog("sampler failed to load \(url.lastPathComponent): \(error)")
             return nil
         }
     }
