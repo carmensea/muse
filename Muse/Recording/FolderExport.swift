@@ -18,7 +18,8 @@ enum FolderExport {
     /// Longest folder name we write; the Files app copes badly with very long names. The audio copy
     /// adds its extension to its folder's name.
     static let maxNameLength = 80
-    /// iOS allows 255 UTF-8 bytes per name. Capping titles at 180 (measured decomposed) leaves room
+    /// iOS allows 255 UTF-8 bytes per name. Capping titles at 180 (measured both as given and
+    /// decomposed, whichever is longer) leaves room
     /// for the id tag, the audio extension and the hidden temporary copy's name.
     static let maxNameBytes = 180
     /// Zero-width space and byte order mark; bidirectional controls are caught by `isBidiControl`.
