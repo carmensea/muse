@@ -81,9 +81,12 @@ struct RecordingSession: Identifiable, Sendable, Hashable, Codable {
     /// In arrival order, including note, pedal (CC) and other channel-voice events.
     var midiEvents: [RecordedMIDIEvent]
     var audio: AudioTrack?
+    /// The jam sesh this take is filed in, or nil for a loose take at the top level. Sessions saved
+    /// before jam seshes existed have no such key and decode as nil.
+    var jamSeshID: UUID?
 
     init(id: UUID = UUID(), title: String, startedAt: Date, duration: TimeInterval,
-         midiEvents: [RecordedMIDIEvent], audio: AudioTrack? = nil) {
+         midiEvents: [RecordedMIDIEvent], audio: AudioTrack? = nil, jamSeshID: UUID? = nil) {
         self.id = id
         self.formatVersion = Self.currentFormatVersion
         self.title = title
@@ -91,6 +94,7 @@ struct RecordingSession: Identifiable, Sendable, Hashable, Codable {
         self.duration = duration
         self.midiEvents = midiEvents
         self.audio = audio
+        self.jamSeshID = jamSeshID
     }
 }
 
@@ -104,6 +108,39 @@ protocol SessionStore: AnyObject {
     func delete(id: UUID) throws
     /// Directory where a session's files live. Created if needed. Audio files go here.
     func directory(for id: UUID) throws -> URL
+
+    /// Jam sesh folders, newest first.
+    func listJamSeshes() throws -> [JamSesh]
+    /// Adds the jam sesh, or replaces the one with the same id (a rename).
+    func saveJamSesh(_ jamSesh: JamSesh) throws
+    /// Removes the jam sesh and every session filed in it. Deleting a missing jam sesh is not an error.
+    func deleteJamSesh(id: UUID) throws
+}
+
+@MainActor
+extension SessionStore {
+    /// Creates and saves a jam sesh. A blank title gets a dated default.
+    @discardableResult
+    func createJamSesh(title: String = "", createdAt: Date = .now) throws -> JamSesh {
+        let jamSesh = JamSesh(title: title, createdAt: createdAt)
+        try saveJamSesh(jamSesh)
+        return jamSesh
+    }
+
+    /// Saves and returns `jamSesh` under its new title. A blank title goes back to the dated default.
+    func renameJamSesh(_ jamSesh: JamSesh, to title: String) throws -> JamSesh {
+        var renamed = jamSesh
+        renamed.rename(to: title)
+        try saveJamSesh(renamed)
+        return renamed
+    }
+
+    /// Files a session in a jam sesh, or with nil takes it out to the top level.
+    func move(sessionID: UUID, toJamSesh jamSeshID: UUID?) throws {
+        var session = try load(id: sessionID)
+        session.jamSeshID = jamSeshID
+        try save(session)
+    }
 }
 
 /// Receives the live MIDI stream. `AppModel` fans the single-consumer `MIDIManager.inputs`

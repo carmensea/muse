@@ -18,6 +18,9 @@ final class RecordingController: MIDIInputHandler {
     private(set) var position: TimeInterval = 0
     private(set) var lastSaved: RecordingSession?
     private(set) var errorMessage: String?
+    /// The jam sesh new takes are filed in, or nil for loose takes at the top level.
+    /// Read at Record, so changing it mid-take affects the next take.
+    var jamSesh: JamSesh?
 
     @ObservationIgnored private let recorder = MIDIRecorder()
     @ObservationIgnored private let store: any SessionStore
@@ -26,6 +29,7 @@ final class RecordingController: MIDIInputHandler {
     @ObservationIgnored private var audio: (any AudioRecording)?
     @ObservationIgnored private var timeline: SessionTimeline?
     @ObservationIgnored private var sessionID = UUID()
+    @ObservationIgnored private var takeJamSeshID: UUID?
     /// Resolves to true once the microphone is actually recording.
     @ObservationIgnored private var audioStart: Task<Bool, Never>?
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -45,6 +49,7 @@ final class RecordingController: MIDIInputHandler {
         let timeline = SessionTimeline()
         self.timeline = timeline
         sessionID = UUID()
+        takeJamSeshID = jamSesh?.id
         errorMessage = nil
         recorder.start(timeline: timeline)
         startedAt = timeline.startedAt
@@ -74,6 +79,18 @@ final class RecordingController: MIDIInputHandler {
         }
     }
 
+    /// Keeps the active jam sesh's title current after it is renamed elsewhere.
+    func jamSeshRenamed(_ renamed: JamSesh) {
+        if jamSesh?.id == renamed.id { jamSesh = renamed }
+    }
+
+    /// Stops filing new takes in a jam sesh that was just deleted.
+    func jamSeshDeleted(id: UUID) {
+        if jamSesh?.id == id { jamSesh = nil }
+        // A take in progress can't be deleted with its jam sesh, so it is kept as a loose recording.
+        if takeJamSeshID == id { takeJamSeshID = nil }
+    }
+
     func stop() async {
         guard isRecording, let timeline else { return }
         let stopHostTime = HostClock.now()
@@ -101,7 +118,8 @@ final class RecordingController: MIDIInputHandler {
             startedAt: timeline.startedAt,
             duration: timeline.offset(of: stopHostTime),
             midiEvents: events,
-            audio: track
+            audio: track,
+            jamSeshID: takeJamSeshID
         )
         do {
             try store.save(session)

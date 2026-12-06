@@ -5,3 +5,6 @@ build/
 *.xcuserstate
 .swiftpm/
 .claude/worktrees/
+
+# Large piano SoundFont (113 MB): copied in by hand, too big for GitHub
+Muse/Resources/YDP-GrandPiano.sf2

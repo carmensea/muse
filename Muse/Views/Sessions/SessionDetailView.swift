@@ -3,8 +3,10 @@ import SwiftUI
 /// Reopens one saved session: playback, its summary and the raw event list.
 struct SessionDetailView: View {
     let store: any SessionStore
-    let id: UUID
     let playback: PlaybackController
+
+    /// The session on screen. Starts as the one opened; "Save as New" switches it to the copy.
+    @State private var id: UUID
 
     @AppStorage("octaveConvention") private var convention: OctaveConvention = .middleC4
     @State private var session: RecordingSession?
@@ -14,6 +16,18 @@ struct SessionDetailView: View {
     @State private var trimStart: TimeInterval = 0
     @State private var trimEnd: TimeInterval = 0
     @State private var trimMessage: String?
+    @State private var isSavingTrim = false
+    /// False once the user has left this screen, so a save finishing late doesn't take over playback.
+    @State private var isOnScreen = false
+    @State private var isConfirmingReplace = false
+    /// A brief "Saved" banner after a trim is saved.
+    @State private var savedMessage: String?
+
+    init(store: any SessionStore, id: UUID, playback: PlaybackController) {
+        self.store = store
+        self.playback = playback
+        _id = State(initialValue: id)
+    }
 
     var body: some View {
         Group {
@@ -54,6 +68,7 @@ struct SessionDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    if !isTrimming, trimEnd <= trimStart { trimStart = 0; trimEnd = playback.duration }
                     isTrimming.toggle()
                 } label: {
                     Label("Trim", systemImage: "scissors")
@@ -61,59 +76,126 @@ struct SessionDetailView: View {
                 .disabled(session == nil)
             }
         }
+        .overlay(alignment: .top) {
+            if let savedMessage {
+                Label(savedMessage, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
         .animation(.snappy, value: isTrimming)
+        .animation(.snappy, value: savedMessage)
         .task {
             do {
-                let loaded = try store.load(id: id)
-                session = loaded
-                timedNotes = StaffTimeline.notes(from: loaded.midiEvents)
-                playback.load(loaded, directory: try store.directory(for: id))
-                trimEnd = playback.duration
+                try show(store.load(id: id))
             } catch {
                 errorMessage = error.localizedDescription
             }
         }
-        .onDisappear { playback.stop() }
+        .task(id: savedMessage) {
+            guard savedMessage != nil else { return }
+            do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
+            savedMessage = nil
+        }
+        .onAppear { isOnScreen = true }
+        .onDisappear {
+            isOnScreen = false
+            playback.stop()
+        }
     }
 
-    /// Start and end cut points set from the playhead, and a button that saves the cut as a new session.
+    /// Puts `loaded` on screen ready to play from the start, with the trim range reset to all of it.
+    private func show(_ loaded: RecordingSession) throws {
+        let directory = try store.directory(for: loaded.id)
+        id = loaded.id
+        session = loaded
+        timedNotes = StaffTimeline.notes(from: loaded.midiEvents)
+        playback.load(loaded, directory: directory)
+        trimStart = 0
+        trimEnd = playback.duration
+    }
+
+    /// A strip of the session with draggable start and end handles (the cut-away parts grayed
+    /// out), the cut times with buttons to snap them to the playhead, and buttons that save the
+    /// cut over this session or as a new one.
     private func trimBar(_ session: RecordingSession) -> some View {
-        HStack(spacing: 16) {
-            cutPoint("Start", time: $trimStart)
-            cutPoint("End", time: $trimEnd)
-            Spacer()
-            if let trimMessage {
-                Text(trimMessage).font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            TrimRangeView(notes: timedNotes, duration: playback.duration, playhead: playback.position,
+                          start: $trimStart, end: $trimEnd) { time in
+                playback.seek(to: time)
             }
-            Button("Save as New Session") { Task { await saveTrim(session) } }
-                .buttonStyle(.borderedProminent)
-                .disabled(trimEnd - trimStart < 0.1)
+            HStack(spacing: 16) {
+                cutPoint("Start", time: $trimStart)
+                Text("Keep \((trimEnd - trimStart).clockString)")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                cutPoint("End", time: $trimEnd)
+                Spacer()
+                if let trimMessage {
+                    Text(trimMessage).font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Save") { isConfirmingReplace = true }
+                    .buttonStyle(.bordered)
+                    .disabled(!canSaveTrim)
+                    .confirmationDialog("Replace this recording with the trimmed part? This can't be undone.",
+                                        isPresented: $isConfirmingReplace, titleVisibility: .visible) {
+                        Button("Replace", role: .destructive) {
+                            Task { await saveTrim(session, as: .replacingOriginal) }
+                        }
+                    }
+                Button("Save as New") { Task { await saveTrim(session, as: .asNewSession) } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canSaveTrim)
+            }
+            .font(.subheadline)
         }
-        .font(.subheadline)
+        .onChange(of: trimStart) { trimMessage = nil }
+        .onChange(of: trimEnd) { trimMessage = nil }
     }
 
     private func cutPoint(_ label: String, time: Binding<TimeInterval>) -> some View {
         HStack(spacing: 6) {
             Text("\(label) \(time.wrappedValue.clockString)").monospacedDigit()
-            Button("Set") { time.wrappedValue = playback.position }
+            Button("Set to Playhead") { setCut(time, to: playback.position, isStart: label == "Start") }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
                 .accessibilityLabel("Set \(label.lowercased()) to playhead")
         }
     }
 
-    private func saveTrim(_ session: RecordingSession) async {
+    /// Snaps a cut to `position`, keeping start before end.
+    private func setCut(_ time: Binding<TimeInterval>, to position: TimeInterval, isStart: Bool) {
+        let minimum = TrimRangeView.minimumLength
+        if isStart {
+            time.wrappedValue = max(0, min(position, trimEnd - minimum))
+        } else {
+            time.wrappedValue = min(playback.duration, max(position, trimStart + minimum))
+        }
+    }
+
+    private var canSaveTrim: Bool {
+        !isSavingTrim && trimEnd - trimStart >= TrimRangeView.minimumLength
+    }
+
+    /// Saves the cut, then leaves trim mode showing the saved session ready to play. On failure
+    /// it stays in trim mode with the error.
+    private func saveTrim(_ session: RecordingSession, as mode: SessionTrimmer.SaveMode) async {
         playback.pause()
-        let trimmed = SessionTrimmer.trim(session, from: trimStart, to: trimEnd)
+        isSavingTrim = true
+        defer { isSavingTrim = false }
         do {
-            if let audio = session.audio, let range = SessionTrimmer.audioRange(audio, start: trimStart, end: trimEnd) {
-                let source = try store.directory(for: id).appending(path: audio.fileName)
-                let destination = try store.directory(for: trimmed.id).appending(path: audio.fileName)
-                try await SessionTrimmer.exportAudio(from: source, to: destination, range: range)
-            }
-            try store.save(trimmed)
-            trimMessage = "Saved “\(trimmed.title)”"
+            let saved = try await SessionTrimmer.save(session, from: trimStart, to: trimEnd, as: mode, in: store)
+            // The save is done either way; only show it if this screen still owns the player.
+            guard isOnScreen, playback.session?.id == session.id else { return }
+            try show(saved)
+            isTrimming = false
+            trimMessage = nil
+            savedMessage = mode == .replacingOriginal ? "Saved" : "Saved as “\(saved.title)”"
         } catch {
-            try? store.delete(id: trimmed.id)
             trimMessage = error.localizedDescription
         }
     }

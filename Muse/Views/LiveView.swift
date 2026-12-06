@@ -15,6 +15,8 @@ struct LiveView: View {
     @AppStorage("showSimulator") private var showSimulator = false
     @AppStorage("inputMode") private var inputMode: InputMode = .midi
     @State private var showSessions = false
+    @State private var isChoosingJamSession = false
+    @State private var showAcknowledgements = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -40,6 +42,7 @@ struct LiveView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 260)
                     Spacer(minLength: 0)
+                    JamSeshBanner(recording: recording, store: store)
                     RecordingControls(controller: recording)
                     if showSimulator {
                         SimulatorPanel(simulator: simulator)
@@ -70,7 +73,16 @@ struct LiveView: View {
             .task(id: shouldListen) {
                 if shouldListen { await pitchInput.start() } else { pitchInput.stop() }
             }
-            .fullScreenCover(isPresented: $showSessions) { SessionListView(store: store, playback: playback) }
+            .fullScreenCover(isPresented: $showSessions) {
+                SessionListView(store: store, playback: playback, recording: recording)
+            }
+            // New or Continue. Takes go into the chosen jam session until the banner's End.
+            .sheet(isPresented: $isChoosingJamSession) {
+                JamSessionStartSheet(store: store, recording: recording)
+            }
+            .sheet(isPresented: $showAcknowledgements) {
+                AcknowledgementsView()
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -87,6 +99,14 @@ struct LiveView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     SustainIndicator(isDown: live.notes.isSustainPedalDown)
                     MicrophoneToggle()
+                    Button {
+                        isChoosingJamSession = true
+                    } label: {
+                        Label("Jam Session", systemImage: "folder.badge.plus")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(recording.isRecording)
                     Button {
                         showSessions = true
                     } label: {
@@ -105,6 +125,11 @@ struct LiveView: View {
                     Menu {
                         Picker("Octave Naming", selection: $convention) {
                             ForEach(OctaveConvention.allCases) { Text($0.label).tag($0) }
+                        }
+                        Button {
+                            showAcknowledgements = true
+                        } label: {
+                            Label("Acknowledgements", systemImage: "info.circle")
                         }
                     } label: {
                         Label("Settings", systemImage: "ellipsis.circle")

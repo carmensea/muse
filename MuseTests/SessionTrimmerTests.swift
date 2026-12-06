@@ -28,6 +28,19 @@ struct SessionTrimmerTests {
         #expect(trimmed.audio == nil)
     }
 
+    @Test func keepsWhatIsHeldThroughACutWithNoEventsInIt() {
+        let session = RecordingSession(title: "Take", startedAt: .now, duration: 25, midiEvents: [
+            pedal(2, 127), on(2, 60), on(2, 64), off(20, 60), off(20, 64), pedal(20, 0),
+        ])
+        let trimmed = SessionTrimmer.trim(session, from: 5, to: 15)
+        #expect(trimmed.midiEvents == [
+            pedal(0, 127), on(0, 60), on(0, 64),
+            .init(time: 10, sourceID: 1, channel: 0, message: .noteOff(note: 60, velocity: 64)),
+            .init(time: 10, sourceID: 1, channel: 0, message: .noteOff(note: 64, velocity: 64)),
+            pedal(10, 0),
+        ])
+    }
+
     @Test func audioMetadataFollowsTheCut() {
         let track = AudioTrack(fileName: "audio.m4a", startOffset: 1.0, duration: 8, sampleRate: 48_000)
         // Cut starts after the audio began: file slice 1...5, audio now starts at 0.
